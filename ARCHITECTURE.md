@@ -23,7 +23,7 @@ FocusBoard is a zero-dependency static web app organized as small IIFE modules a
 
 ## Storage
 
-- **`localStorage` (`focusboard_*_v1`):** Notes metadata, media metadata, daily work history (`YYYY-MM-DD -> seconds`), visual theme, light/dark mode override, language, and daily goal hours.
+- **`localStorage` (`focusboard_*_v1`):** Notes metadata, media metadata, daily work history (`YYYY-MM-DD -> seconds`), custom subjects (`focusboard_subjects_v1`), per-subject daily breakdown (`focusboard_history_subjects_v1`), active subject, visual theme, light/dark mode override, language, and daily goal hours.
 - **`IndexedDB` (`focusboard_media_v1` / `blobs`):** Binary image/GIF blobs keyed by `mediaId`, automatically pruned of orphans on startup and after delete undo windows expire.
 
 ## Security Model

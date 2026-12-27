@@ -167,6 +167,28 @@
                     </div>
                 </div>
 
+                <!-- Sélecteur de matière léger -->
+                <div class="subject-bar">
+                    <button type="button" id="btn-subject-picker" class="subject-pill" aria-expanded="false" aria-controls="subject-popover" aria-label="Choisir la matière de la session" data-i18n-aria="subjectPickerAria">
+                        <span id="subject-active-dot" class="subject-dot is-none" aria-hidden="true"></span>
+                        <span id="subject-active-name" class="subject-pill-name" data-i18n="subjectNone">Sans matière</span>
+                        <svg class="subject-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                            <polyline points="6 9 12 15 18 9"></polyline>
+                        </svg>
+                    </button>
+
+                    <div id="subject-popover" class="subject-popover hidden" role="region" aria-label="Choisir la matière de la session" data-i18n-aria="subjectPickerAria">
+                        <div id="subject-list" class="subject-list"></div>
+                        <form id="subject-add-form" class="subject-add-form">
+                            <div class="subject-add-row">
+                                <input type="text" id="subject-name-input" maxlength="40" placeholder="Nouvelle matière..." data-i18n-placeholder="subjectPlaceholder" aria-label="Nouvelle matière..." data-i18n-aria="subjectPlaceholder" autocomplete="off">
+                                <button type="submit" class="small-btn" data-i18n="subjectAddBtn">Ajouter</button>
+                            </div>
+                            <div id="subject-color-row" class="subject-color-row"></div>
+                        </form>
+                    </div>
+                </div>
+
                 <div class="timer-actions">
                     <button type="button" id="btn-timer-start" class="btn-primary">Démarrer</button>
                     <button type="button" id="btn-timer-reset" class="btn-secondary" title="Réinitialiser" aria-label="Réinitialiser le minuteur" data-i18n-title="resetTitle" data-i18n-aria="resetAria">
@@ -349,6 +371,7 @@
                     <span id="chart-hover-info" class="chart-hover-info">Survole une barre pour le détail</span>
                 </div>
                 <div id="history-chart" class="bar-chart"></div>
+                <div id="history-subject-legend" class="subject-legend hidden"></div>
             </div>
 
             <!-- Ajustement manuel masqué par défaut -->
@@ -358,6 +381,7 @@
                 </button>
                 <form id="manual-log-form" class="manual-form hidden">
                     <input type="date" id="manual-date" aria-label="Date à ajuster" data-i18n-aria="manualDateAria" required>
+                    <select id="manual-subject" class="manual-subject-select" aria-label="Matière pour cet ajustement" data-i18n-aria="manualSubjectAria"></select>
                     <input type="number" id="manual-mins" min="-600" max="900" placeholder="+/- min" aria-label="Minutes à ajouter ou retirer" data-i18n-aria="manualMinsAria" data-i18n-placeholder="manualMinsPlaceholder" required>
                     <button type="submit" class="small-btn" data-i18n="manualApply">Ajuster</button>
                 </form>

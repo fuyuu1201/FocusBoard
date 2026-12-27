@@ -15,6 +15,7 @@
     const statTotal = document.getElementById('stat-total');
 
     const chartEl = document.getElementById('history-chart');
+    const legendEl = document.getElementById('history-subject-legend');
     const hoverInfoEl = document.getElementById('chart-hover-info');
     const progressThEl = document.getElementById('history-progress-th');
     const tbodyEl = document.getElementById('history-tbody');
@@ -22,10 +23,59 @@
     const btnToggleManual = document.getElementById('btn-toggle-manual');
     const manualForm = document.getElementById('manual-log-form');
     const manualDateInput = document.getElementById('manual-date');
+    const manualSubjectSelect = document.getElementById('manual-subject');
     const manualMinsInput = document.getElementById('manual-mins');
 
     let isManualOpen = false;
     let hoveredDayKey = null;
+
+    const getDaySegments = (dateKey) => {
+        const total = state.history[dateKey] || 0;
+        if (total <= 0) return [];
+        const dayMap = state.historyBySubject?.[dateKey] || {};
+        const segments = [];
+        let attributed = 0;
+
+        (state.subjects || []).forEach((subj) => {
+            const secs = dayMap[subj.id] || 0;
+            if (secs > 0) {
+                segments.push({ id: subj.id, name: subj.name, color: subj.color, secs });
+                attributed += secs;
+            }
+        });
+
+        const remainder = Math.max(0, total - attributed);
+        if (remainder > 0) {
+            segments.push({ id: '', name: t('subjectGeneral'), color: null, secs: remainder });
+        }
+        return segments;
+    };
+
+    const syncManualSubjects = (preferActive = false) => {
+        if (!manualSubjectSelect) return;
+        const prev = preferActive ? '' : manualSubjectSelect.value;
+        manualSubjectSelect.textContent = '';
+
+        const optNone = document.createElement('option');
+        optNone.value = '';
+        optNone.textContent = t('subjectNone');
+        manualSubjectSelect.appendChild(optNone);
+
+        (state.subjects || []).forEach((subj) => {
+            const opt = document.createElement('option');
+            opt.value = subj.id;
+            opt.textContent = subj.name;
+            manualSubjectSelect.appendChild(opt);
+        });
+
+        if (prev && (state.subjects || []).some(s => s.id === prev)) {
+            manualSubjectSelect.value = prev;
+        } else if (state.activeSubjectId) {
+            manualSubjectSelect.value = state.activeSubjectId;
+        } else {
+            manualSubjectSelect.value = '';
+        }
+    };
 
     const formatReadableDate = (isoKey) => {
         const [y, m, d] = isoKey.split('-').map(Number);
@@ -81,7 +131,7 @@
         if (statAvg) statAvg.textContent = formatDuration(avgSecs);
         if (statTotal) statTotal.textContent = formatDuration(totalSecs);
 
-        // Graphique 14 jours (posé directement sur la surface)
+        // Graphique 14 jours (barres empilées par matière, posées directement sur la surface)
         const maxSecs = Math.max(...last14Days.map(d => d.secs), 3600);
         chartEl.textContent = '';
         if (!hoveredDayKey) {
@@ -94,9 +144,26 @@
 
             const fill = document.createElement('div');
             fill.className = 'bar-fill';
-            const px = day.secs > 0 ? Math.max(6, Math.round((day.secs / maxSecs) * 82)) : 2;
-            fill.style.height = `${px}px`;
-            if (day.secs === 0) fill.classList.add('is-empty');
+            const totalPx = day.secs > 0 ? Math.max(6, Math.round((day.secs / maxSecs) * 82)) : 2;
+            fill.style.height = `${totalPx}px`;
+
+            const segments = getDaySegments(day.key);
+            if (day.secs === 0 || segments.length === 0) {
+                fill.classList.add('is-empty');
+            } else {
+                fill.classList.add('is-stacked');
+                const segSum = segments.reduce((acc, s) => acc + s.secs, 0) || day.secs;
+                segments.forEach((seg) => {
+                    const segEl = document.createElement('div');
+                    segEl.className = 'bar-seg';
+                    segEl.style.flexGrow = String(seg.secs);
+                    if (seg.color) {
+                        segEl.style.backgroundColor = seg.color;
+                    }
+                    segEl.dataset.subjectId = seg.id;
+                    fill.appendChild(segEl);
+                });
+            }
 
             const lbl = document.createElement('span');
             lbl.className = 'bar-day';
@@ -104,7 +171,13 @@
 
             col.addEventListener('mouseenter', () => {
                 hoveredDayKey = day.key;
-                hoverInfoEl.textContent = `${formatReadableDate(day.key)} — ${formatDuration(day.secs)}`;
+                const namedSegs = segments.filter(s => s.id);
+                if (namedSegs.length > 0) {
+                    const detail = segments.map(s => `${s.name} ${formatDuration(s.secs)}`).join(' · ');
+                    hoverInfoEl.textContent = `${formatReadableDate(day.key)} — ${formatDuration(day.secs)} (${detail})`;
+                } else {
+                    hoverInfoEl.textContent = `${formatReadableDate(day.key)} — ${formatDuration(day.secs)}`;
+                }
             });
             col.addEventListener('mouseleave', () => {
                 hoveredDayKey = null;
@@ -114,6 +187,55 @@
             col.append(fill, lbl);
             chartEl.appendChild(col);
         });
+
+        // Légende compacte des matières (affichée uniquement si au moins une matière a du temps enregistré)
+        if (legendEl) {
+            legendEl.textContent = '';
+            const totalsBySubj = new Map();
+            let generalTotal = 0;
+            let hasTagged = false;
+
+            entries.forEach(([dateKey]) => {
+                getDaySegments(dateKey).forEach((seg) => {
+                    if (seg.id) {
+                        hasTagged = true;
+                        totalsBySubj.set(seg.id, (totalsBySubj.get(seg.id) || 0) + seg.secs);
+                    } else {
+                        generalTotal += seg.secs;
+                    }
+                });
+            });
+
+            if (hasTagged) {
+                legendEl.classList.remove('hidden');
+                const items = (state.subjects || [])
+                    .filter(s => (totalsBySubj.get(s.id) || 0) > 0)
+                    .map(s => ({ name: s.name, color: s.color, secs: totalsBySubj.get(s.id) || 0 }))
+                    .sort((a, b) => b.secs - a.secs);
+                if (generalTotal > 0) {
+                    items.push({ name: t('subjectGeneral'), color: null, secs: generalTotal });
+                }
+
+                items.forEach((item) => {
+                    const chip = document.createElement('span');
+                    chip.className = 'subject-legend-item';
+                    const dot = document.createElement('span');
+                    dot.className = 'subject-dot';
+                    if (item.color) dot.style.backgroundColor = item.color;
+                    const nameSpan = document.createElement('span');
+                    nameSpan.textContent = item.name;
+                    const durSpan = document.createElement('span');
+                    durSpan.className = 'subject-legend-dur';
+                    durSpan.textContent = formatDuration(item.secs);
+                    chip.append(dot, nameSpan, durSpan);
+                    legendEl.appendChild(chip);
+                });
+            } else {
+                legendEl.classList.add('hidden');
+            }
+        }
+
+        syncManualSubjects();
 
         // Tableau détaillé (DOM sécurisé, sans innerHTML)
         tbodyEl.textContent = '';
@@ -151,6 +273,19 @@
             fill.className = 'prog-fill';
             const ratio = Math.min(100, Math.round((secs / dailyGoalSeconds) * 100));
             fill.style.width = `${ratio}%`;
+
+            const daySegs = getDaySegments(dateKey);
+            if (daySegs.length > 0 && daySegs.some(s => s.id)) {
+                fill.classList.add('is-stacked');
+                daySegs.forEach((seg) => {
+                    const segEl = document.createElement('span');
+                    segEl.className = 'prog-seg';
+                    segEl.style.flexGrow = String(seg.secs);
+                    if (seg.color) segEl.style.backgroundColor = seg.color;
+                    segEl.title = `${seg.name} — ${formatDuration(seg.secs)}`;
+                    fill.appendChild(segEl);
+                });
+            }
             track.appendChild(fill);
             tdProg.appendChild(track);
 
@@ -165,6 +300,7 @@
         syncManualToggleLabel();
         if (manualDateInput) manualDateInput.value = getTodayKey();
         renderHistoryModal();
+        syncManualSubjects(true);
         if (typeof modal.showModal === 'function') {
             modal.showModal();
             modal.querySelector('.modal-card')?.focus({ preventScroll: true });
@@ -208,9 +344,10 @@
         e.preventDefault();
         const dateVal = manualDateInput.value;
         const minsVal = parseInt(manualMinsInput.value, 10);
+        const subjVal = manualSubjectSelect?.value || '';
         if (!dateVal || Number.isNaN(minsVal) || minsVal === 0) return;
 
-        store.setWorkMinutes(minsVal, dateVal);
+        store.setWorkMinutes(minsVal, dateVal, subjVal);
         manualMinsInput.value = '';
         renderHistoryModal();
     });

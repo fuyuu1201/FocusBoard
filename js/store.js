@@ -5,6 +5,9 @@ window.WorkApp = window.WorkApp || {};
         notes: 'focusboard_notes_v1',
         media: 'focusboard_media_v1',
         history: 'focusboard_history_v1',
+        subjects: 'focusboard_subjects_v1',
+        historyBySubject: 'focusboard_history_subjects_v1',
+        activeSubject: 'focusboard_active_subject_v1',
         theme: 'focusboard_theme_v1',
         style: 'focusboard_style_v1',
         lang: 'focusboard_lang_v1',
@@ -12,6 +15,17 @@ window.WorkApp = window.WorkApp || {};
     };
 
     const VALID_COLORS = new Set(['yellow', 'blue', 'green', 'rose', 'violet']);
+    const SUBJECT_PALETTE = [
+        '#3E6B52', // Forest
+        '#C46A3B', // Terracotta
+        '#4F6D8A', // Slate Blue
+        '#C89B3C', // Ochre
+        '#8B5E83', // Plum
+        '#B85D6E', // Rose
+        '#3B7A7A', // Teal
+        '#6B655E'  // Warm Charcoal
+    ];
+    const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
     const VALID_MEDIA_KINDS = new Set(['photo', 'gif']);
     const VALID_STYLES = new Set(['cork', 'architect']);
     const VALID_MODES = new Set(['light', 'dark']);
@@ -110,6 +124,62 @@ window.WorkApp = window.WorkApp || {};
             const secs = Number(v);
             if (!Number.isFinite(secs) || secs <= 0 || secs > 86400 * 7) continue;
             clean[k] = Math.round(secs);
+        }
+        return Object.assign({}, clean);
+    };
+
+    const sanitizeSubjectColor = (raw, fallbackIdx = 0) => {
+        if (typeof raw === 'string' && HEX_COLOR_RE.test(raw.trim())) {
+            return raw.trim().toUpperCase();
+        }
+        return SUBJECT_PALETTE[fallbackIdx % SUBJECT_PALETTE.length];
+    };
+
+    const sanitizeSubject = (raw, fallbackIdx = 0) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+        const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 40) : '';
+        if (!name) return null;
+        const id = typeof raw.id === 'string' && raw.id.trim()
+            ? raw.id.trim().slice(0, 60)
+            : `subj-${Date.now()}-${fallbackIdx}-${Math.random().toString(36).slice(2, 6)}`;
+        if (FORBIDDEN_KEYS.has(id)) return null;
+        return {
+            id,
+            name,
+            color: sanitizeSubjectColor(raw.color, fallbackIdx)
+        };
+    };
+
+    const MAX_SUBJECTS = 24;
+    const sanitizeSubjects = (raw) => {
+        if (!Array.isArray(raw)) return null;
+        const seen = new Set();
+        const result = [];
+        raw.slice(0, MAX_SUBJECTS).forEach((item, idx) => {
+            const clean = sanitizeSubject(item, idx);
+            if (!clean || seen.has(clean.id)) return;
+            seen.add(clean.id);
+            result.push(clean);
+        });
+        return result;
+    };
+
+    const sanitizeHistoryBySubject = (raw) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+        const clean = Object.create(null);
+        for (const [dateKey, perSubj] of Object.entries(raw)) {
+            if (FORBIDDEN_KEYS.has(dateKey) || !ISO_DATE_RE.test(dateKey)) continue;
+            if (!perSubj || typeof perSubj !== 'object' || Array.isArray(perSubj)) continue;
+            const dayMap = Object.create(null);
+            let hasAny = false;
+            for (const [subjId, v] of Object.entries(perSubj)) {
+                if (FORBIDDEN_KEYS.has(subjId) || !subjId || subjId.length > 60) continue;
+                const secs = Number(v);
+                if (!Number.isFinite(secs) || secs <= 0 || secs > 86400 * 7) continue;
+                dayMap[subjId] = Math.round(secs);
+                hasAny = true;
+            }
+            if (hasAny) clean[dateKey] = Object.assign({}, dayMap);
         }
         return Object.assign({}, clean);
     };
@@ -224,12 +294,20 @@ window.WorkApp = window.WorkApp || {};
     const loadedNotes = loadJSON(STORAGE_KEYS.notes, null);
     const loadedMedia = loadJSON(STORAGE_KEYS.media, []);
     const loadedHistory = loadJSON(STORAGE_KEYS.history, {});
+    const loadedSubjects = loadJSON(STORAGE_KEYS.subjects, []);
+    const loadedHistoryBySubject = loadJSON(STORAGE_KEYS.historyBySubject, {});
+    const cleanLoadedSubjects = Array.isArray(loadedSubjects) ? (sanitizeSubjects(loadedSubjects) || []) : [];
+    const rawActiveSubject = safeGetItem(STORAGE_KEYS.activeSubject) || '';
+    const validActiveSubject = cleanLoadedSubjects.some(s => s.id === rawActiveSubject) ? rawActiveSubject : '';
 
     const state = {
         notes: Array.isArray(loadedNotes) ? (sanitizeNotes(loadedNotes) || []) : [],
         media: Array.isArray(loadedMedia) ? (sanitizeMedia(loadedMedia) || []) : [],
         hasStoredNotes: Array.isArray(loadedNotes),
         history: sanitizeHistory(loadedHistory) || {},
+        subjects: cleanLoadedSubjects,
+        historyBySubject: sanitizeHistoryBySubject(loadedHistoryBySubject) || {},
+        activeSubjectId: validActiveSubject,
         mode: getEffectiveMode(),
         visualTheme: getStoredStyle(),
         theme: getEffectiveMode(),
@@ -294,6 +372,8 @@ window.WorkApp = window.WorkApp || {};
         state,
         STORAGE_KEYS,
         VALID_COLORS,
+        SUBJECT_PALETTE,
+        MAX_SUBJECTS,
         MAX_MEDIA_ITEMS,
         getTodayKey,
         formatDuration,
@@ -301,6 +381,8 @@ window.WorkApp = window.WorkApp || {};
         computeStableTilt,
         sanitizeGoalHours,
         sanitizeHistory,
+        sanitizeSubjects,
+        sanitizeHistoryBySubject,
         sanitizeNotes,
         sanitizeMedia,
         refreshHeaderMeta,
@@ -314,24 +396,124 @@ window.WorkApp = window.WorkApp || {};
             saveJSON(STORAGE_KEYS.media, state.media);
         },
 
+        saveSubjects() {
+            saveJSON(STORAGE_KEYS.subjects, state.subjects);
+        },
+
         saveHistory() {
             saveJSON(STORAGE_KEYS.history, state.history);
+            saveJSON(STORAGE_KEYS.historyBySubject, state.historyBySubject);
             WorkApp.history?.refreshHeaderTotal();
         },
 
-        addWorkSeconds(seconds, dateKey = getTodayKey()) {
+        getSubjectById(id) {
+            if (!id) return null;
+            return state.subjects.find(s => s.id === id) || null;
+        },
+
+        getActiveSubject() {
+            return this.getSubjectById(state.activeSubjectId);
+        },
+
+        setActiveSubject(id) {
+            const next = (id && state.subjects.some(s => s.id === id)) ? id : '';
+            state.activeSubjectId = next;
+            if (next) {
+                safeSetItem(STORAGE_KEYS.activeSubject, next);
+            } else {
+                safeRemoveItem(STORAGE_KEYS.activeSubject);
+            }
+            WorkApp.timer?.refreshSubjectUI?.();
+        },
+
+        addSubject(name, color) {
+            if (state.subjects.length >= MAX_SUBJECTS) return null;
+            const trimmed = typeof name === 'string' ? name.trim().slice(0, 40) : '';
+            if (!trimmed) return null;
+            const subject = {
+                id: `subj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                name: trimmed,
+                color: sanitizeSubjectColor(color, state.subjects.length)
+            };
+            state.subjects.push(subject);
+            this.saveSubjects();
+            this.setActiveSubject(subject.id);
+            WorkApp.history?.renderHistoryModal();
+            return subject;
+        },
+
+        updateSubjectColor(id, color) {
+            const subj = this.getSubjectById(id);
+            if (!subj) return false;
+            subj.color = sanitizeSubjectColor(color, 0);
+            this.saveSubjects();
+            WorkApp.timer?.refreshSubjectUI?.();
+            WorkApp.history?.renderHistoryModal();
+            return true;
+        },
+
+        deleteSubject(id) {
+            const idx = state.subjects.findIndex(s => s.id === id);
+            if (idx === -1) return false;
+            state.subjects.splice(idx, 1);
+            this.saveSubjects();
+            if (state.activeSubjectId === id) {
+                this.setActiveSubject('');
+            } else {
+                WorkApp.timer?.refreshSubjectUI?.();
+            }
+            WorkApp.history?.renderHistoryModal();
+            return true;
+        },
+
+        addWorkSeconds(seconds, dateKey = getTodayKey(), subjectId = state.activeSubjectId) {
             if (!seconds || seconds <= 0) return;
             state.history[dateKey] = (state.history[dateKey] || 0) + seconds;
+            if (subjectId && state.subjects.some(s => s.id === subjectId)) {
+                if (!state.historyBySubject[dateKey]) {
+                    state.historyBySubject[dateKey] = {};
+                }
+                state.historyBySubject[dateKey][subjectId] = (state.historyBySubject[dateKey][subjectId] || 0) + seconds;
+            }
             this.saveHistory();
         },
 
-        setWorkMinutes(minutesDelta, dateKey = getTodayKey()) {
+        setWorkMinutes(minutesDelta, dateKey = getTodayKey(), subjectId = '') {
+            const deltaSec = Math.round(minutesDelta * 60);
             const current = state.history[dateKey] || 0;
-            const next = Math.max(0, current + Math.round(minutesDelta * 60));
+            const next = Math.max(0, current + deltaSec);
             if (next === 0) {
                 delete state.history[dateKey];
+                delete state.historyBySubject[dateKey];
             } else {
                 state.history[dateKey] = next;
+                if (subjectId && state.subjects.some(s => s.id === subjectId)) {
+                    const dayMap = state.historyBySubject[dateKey] || {};
+                    const nextSubj = Math.max(0, (dayMap[subjectId] || 0) + deltaSec);
+                    if (nextSubj === 0) {
+                        delete dayMap[subjectId];
+                    } else {
+                        dayMap[subjectId] = Math.min(next, nextSubj);
+                    }
+                    if (Object.keys(dayMap).length === 0) {
+                        delete state.historyBySubject[dateKey];
+                    } else {
+                        state.historyBySubject[dateKey] = dayMap;
+                    }
+                } else if (deltaSec < 0 && state.historyBySubject[dateKey]) {
+                    // Ensure per-subject sum never exceeds total after negative untagged adjustment
+                    const dayMap = state.historyBySubject[dateKey];
+                    const sum = Object.values(dayMap).reduce((a, b) => a + b, 0);
+                    if (sum > next && sum > 0) {
+                        const scale = next / sum;
+                        for (const [k, v] of Object.entries(dayMap)) {
+                            const scaled = Math.round(v * scale);
+                            if (scaled <= 0) delete dayMap[k];
+                            else dayMap[k] = scaled;
+                        }
+                        if (Object.keys(dayMap).length === 0) delete state.historyBySubject[dateKey];
+                    }
+                }
             }
             this.saveHistory();
         },
@@ -378,16 +560,19 @@ window.WorkApp = window.WorkApp || {};
         buildFullBackup() {
             return {
                 app: 'FocusBoard',
-                version: 3,
+                version: 4,
                 exportedAt: new Date().toISOString(),
                 history: state.history,
+                subjects: state.subjects,
+                historyBySubject: state.historyBySubject,
                 notes: state.notes,
                 media: state.media,
                 settings: {
                     dailyGoalHours: state.dailyGoalHours,
                     theme: state.visualTheme,
                     mode: state.mode,
-                    lang: state.lang
+                    lang: state.lang,
+                    activeSubjectId: state.activeSubjectId
                 }
             };
         },
@@ -417,11 +602,15 @@ window.WorkApp = window.WorkApp || {};
             const hasHistory = parsed.history !== undefined;
             const hasNotes = parsed.notes !== undefined;
             const hasMedia = parsed.media !== undefined;
+            const hasSubjects = parsed.subjects !== undefined;
+            const hasHistoryBySubject = parsed.historyBySubject !== undefined;
             const hasSettings = parsed.settings && typeof parsed.settings === 'object' && !Array.isArray(parsed.settings);
 
             const cleanHistory = hasHistory ? sanitizeHistory(parsed.history) : null;
             const cleanNotes = hasNotes ? sanitizeNotes(parsed.notes) : null;
             const cleanMedia = hasMedia ? sanitizeMedia(parsed.media) : null;
+            const cleanSubjects = hasSubjects ? sanitizeSubjects(parsed.subjects) : null;
+            const cleanHistoryBySubject = hasHistoryBySubject ? sanitizeHistoryBySubject(parsed.historyBySubject) : null;
 
             if (hasHistory && cleanHistory === null) {
                 return { ok: false, errorKey: 'importErrHistory' };
@@ -429,12 +618,25 @@ window.WorkApp = window.WorkApp || {};
             if (hasNotes && cleanNotes === null) {
                 return { ok: false, errorKey: 'importErrNotes' };
             }
-            if (cleanHistory === null && cleanNotes === null && cleanMedia === null && !hasSettings) {
+            if (cleanHistory === null && cleanNotes === null && cleanMedia === null && cleanSubjects === null && !hasSettings) {
                 return { ok: false, errorKey: 'importErrEmpty' };
+            }
+
+            if (cleanSubjects !== null) {
+                state.subjects = cleanSubjects;
+                this.saveSubjects();
+            }
+
+            if (cleanHistoryBySubject !== null) {
+                state.historyBySubject = cleanHistoryBySubject;
+            } else if (cleanHistory !== null && !hasHistoryBySubject) {
+                state.historyBySubject = {};
             }
 
             if (cleanHistory !== null) {
                 state.history = cleanHistory;
+                this.saveHistory();
+            } else if (cleanHistoryBySubject !== null) {
                 this.saveHistory();
             }
 
@@ -498,9 +700,17 @@ window.WorkApp = window.WorkApp || {};
                     state.lang = s.lang;
                     safeSetItem(STORAGE_KEYS.lang, s.lang);
                 }
+                if (typeof s.activeSubjectId === 'string') {
+                    this.setActiveSubject(s.activeSubjectId);
+                }
+            }
+
+            if (!state.subjects.some(s => s.id === state.activeSubjectId)) {
+                this.setActiveSubject('');
             }
 
             WorkApp.whiteboard?.syncFromStore();
+            WorkApp.timer?.refreshSubjectUI?.();
             WorkApp.i18n?.applyAll();
             WorkApp.history?.renderHistoryModal();
 

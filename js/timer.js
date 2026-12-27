@@ -22,6 +22,18 @@
     const customInput = document.getElementById('custom-minutes');
     const chkCountWork = document.getElementById('chk-count-work');
 
+    const btnSubjectPicker = document.getElementById('btn-subject-picker');
+    const subjectActiveDot = document.getElementById('subject-active-dot');
+    const subjectActiveName = document.getElementById('subject-active-name');
+    const subjectPopover = document.getElementById('subject-popover');
+    const subjectListEl = document.getElementById('subject-list');
+    const subjectAddForm = document.getElementById('subject-add-form');
+    const subjectNameInput = document.getElementById('subject-name-input');
+    const subjectColorRow = document.getElementById('subject-color-row');
+
+    let isSubjectOpen = false;
+    let draftSubjectColor = (store.SUBJECT_PALETTE && store.SUBJECT_PALETTE[0]) || '#3E6B52';
+
     const reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 
     const flipCards = {
@@ -405,15 +417,206 @@
         else startTimer();
     });
 
+    // --- Sélecteur de matière (léger, inline) ---
+    const closeSubjectPopover = () => {
+        if (!isSubjectOpen) return;
+        isSubjectOpen = false;
+        subjectPopover?.classList.add('hidden');
+        btnSubjectPicker?.setAttribute('aria-expanded', 'false');
+    };
+
+    const renderSubjectColorSwatches = () => {
+        if (!subjectColorRow) return;
+        subjectColorRow.textContent = '';
+        const palette = store.SUBJECT_PALETTE || ['#3E6B52', '#C46A3B', '#4F6D8A', '#C89B3C', '#8B5E83', '#B85D6E', '#3B7A7A', '#6B655E'];
+
+        palette.forEach((hex) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'subject-swatch';
+            if (draftSubjectColor.toUpperCase() === hex.toUpperCase()) {
+                btn.classList.add('active');
+            }
+            btn.style.backgroundColor = hex;
+            btn.setAttribute('aria-label', hex);
+            btn.setAttribute('aria-pressed', String(draftSubjectColor.toUpperCase() === hex.toUpperCase()));
+            btn.addEventListener('click', () => {
+                draftSubjectColor = hex;
+                renderSubjectColorSwatches();
+            });
+            subjectColorRow.appendChild(btn);
+        });
+
+        const customWrap = document.createElement('label');
+        customWrap.className = 'subject-custom-color';
+        customWrap.title = t('subjectColorAria');
+        const input = document.createElement('input');
+        input.type = 'color';
+        input.value = draftSubjectColor;
+        input.setAttribute('aria-label', t('subjectColorAria'));
+        input.addEventListener('input', () => {
+            draftSubjectColor = input.value.toUpperCase();
+            subjectColorRow.querySelectorAll('.subject-swatch').forEach((s) => {
+                s.classList.remove('active');
+                s.setAttribute('aria-pressed', 'false');
+            });
+            customWrap.style.borderColor = draftSubjectColor;
+        });
+        const icon = document.createElement('span');
+        icon.className = 'subject-custom-dot';
+        icon.style.background = `conic-gradient(#C46A3B, #C89B3C, #3E6B52, #4F6D8A, #8B5E83, #B85D6E, #C46A3B)`;
+        customWrap.append(input, icon);
+        subjectColorRow.appendChild(customWrap);
+    };
+
+    const renderSubjectList = () => {
+        if (!subjectListEl) return;
+        subjectListEl.textContent = '';
+        const activeId = store.state.activeSubjectId || '';
+
+        // Option "Sans matière"
+        const noneRow = document.createElement('div');
+        noneRow.className = 'subject-item' + (activeId === '' ? ' active' : '');
+        const noneBtn = document.createElement('button');
+        noneBtn.type = 'button';
+        noneBtn.className = 'subject-item-btn';
+        const noneDot = document.createElement('span');
+        noneDot.className = 'subject-dot is-none';
+        const noneLbl = document.createElement('span');
+        noneLbl.className = 'subject-item-label';
+        noneLbl.textContent = t('subjectNone');
+        noneBtn.append(noneDot, noneLbl);
+        noneBtn.addEventListener('click', () => {
+            flushWorkBuffer();
+            store.setActiveSubject('');
+            closeSubjectPopover();
+        });
+        noneRow.appendChild(noneBtn);
+        subjectListEl.appendChild(noneRow);
+
+        // Matières personnalisées
+        store.state.subjects.forEach((subj) => {
+            const row = document.createElement('div');
+            row.className = 'subject-item' + (activeId === subj.id ? ' active' : '');
+
+            const colorLabel = document.createElement('label');
+            colorLabel.className = 'subject-dot-edit';
+            colorLabel.title = t('subjectChangeColorAria', { name: subj.name });
+            const colorInput = document.createElement('input');
+            colorInput.type = 'color';
+            colorInput.value = subj.color;
+            colorInput.setAttribute('aria-label', t('subjectChangeColorAria', { name: subj.name }));
+            colorInput.addEventListener('input', () => {
+                store.updateSubjectColor(subj.id, colorInput.value);
+            });
+            const dot = document.createElement('span');
+            dot.className = 'subject-dot';
+            dot.style.backgroundColor = subj.color;
+            colorLabel.append(colorInput, dot);
+
+            const pickBtn = document.createElement('button');
+            pickBtn.type = 'button';
+            pickBtn.className = 'subject-item-btn';
+            const lbl = document.createElement('span');
+            lbl.className = 'subject-item-label';
+            lbl.textContent = subj.name;
+            pickBtn.appendChild(lbl);
+            pickBtn.addEventListener('click', () => {
+                flushWorkBuffer();
+                store.setActiveSubject(subj.id);
+                closeSubjectPopover();
+            });
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'subject-del-btn';
+            delBtn.textContent = '×';
+            delBtn.title = t('subjectDeleteAria', { name: subj.name });
+            delBtn.setAttribute('aria-label', t('subjectDeleteAria', { name: subj.name }));
+            delBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                flushWorkBuffer();
+                store.deleteSubject(subj.id);
+            });
+
+            row.append(colorLabel, pickBtn, delBtn);
+            subjectListEl.appendChild(row);
+        });
+    };
+
+    const refreshSubjectUI = () => {
+        const active = store.getActiveSubject();
+        if (subjectActiveDot) {
+            if (active) {
+                subjectActiveDot.classList.remove('is-none');
+                subjectActiveDot.style.backgroundColor = active.color;
+            } else {
+                subjectActiveDot.classList.add('is-none');
+                subjectActiveDot.style.backgroundColor = '';
+            }
+        }
+        if (subjectActiveName) {
+            subjectActiveName.textContent = active ? active.name : t('subjectNone');
+        }
+        if (progressFillEl) {
+            progressFillEl.style.backgroundColor = active ? active.color : '';
+        }
+        renderSubjectList();
+        renderSubjectColorSwatches();
+    };
+
+    btnSubjectPicker?.addEventListener('click', () => {
+        isSubjectOpen = !isSubjectOpen;
+        subjectPopover?.classList.toggle('hidden', !isSubjectOpen);
+        btnSubjectPicker.setAttribute('aria-expanded', String(isSubjectOpen));
+        if (isSubjectOpen) {
+            const palette = store.SUBJECT_PALETTE || [];
+            if (palette.length > 0) {
+                draftSubjectColor = palette[store.state.subjects.length % palette.length];
+            }
+            refreshSubjectUI();
+            subjectNameInput?.focus();
+        }
+    });
+
+    subjectAddForm?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = subjectNameInput?.value.trim() || '';
+        if (!name) return;
+        flushWorkBuffer();
+        const created = store.addSubject(name, draftSubjectColor);
+        if (created) {
+            subjectNameInput.value = '';
+            closeSubjectPopover();
+        }
+    });
+
+    document.addEventListener('pointerdown', (e) => {
+        if (!isSubjectOpen) return;
+        if (!e.target.closest('.subject-bar')) {
+            closeSubjectPopover();
+        }
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && isSubjectOpen) {
+            closeSubjectPopover();
+            btnSubjectPicker?.focus();
+        }
+    });
+
     WorkApp.timer = {
+        refreshSubjectUI,
         refreshLanguage() {
             setStartButtonKey(btnStartKey);
             setStatusKey(statusKey);
+            refreshSubjectUI();
             const val = Math.max(0, Math.floor(mode === 'timer' ? remainingSeconds : elapsedSeconds));
             document.title = isRunning ? `${formatClock(val)} · FocusBoard` : t('pageTitle');
         }
     };
 
     window.addEventListener('beforeunload', flushWorkBuffer);
+    refreshSubjectUI();
     updateDisplay(false);
 })();
