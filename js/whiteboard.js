@@ -319,10 +319,13 @@
         }
     };
 
-    const createNoteElement = (note) => {
+    const createNoteElement = (initialNote) => {
+        const noteId = initialNote.id;
+        const getNote = () => state.notes.find((n) => n.id === noteId);
+
         const el = document.createElement('article');
-        el.className = `post-it${note.done ? ' is-done' : ''}`;
-        el.dataset.id = note.id;
+        el.className = `post-it${initialNote.done ? ' is-done' : ''}`;
+        el.dataset.id = noteId;
 
         // En-tête déplaçable
         const header = document.createElement('div');
@@ -334,10 +337,12 @@
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
         checkbox.className = 'note-check';
-        checkbox.checked = Boolean(note.done);
+        checkbox.checked = Boolean(initialNote.done);
         checkbox.title = t('noteCheckTitle');
         checkbox.setAttribute('aria-label', t('noteCheckTitle'));
         checkbox.addEventListener('change', () => {
+            const note = getNote();
+            if (!note) return;
             note.done = checkbox.checked;
             note.updatedAt = Date.now();
             store.saveNotes();
@@ -352,6 +357,8 @@
         prioBtn.className = 'prio-badge';
         prioBtn.title = t('notePrioTitle');
         prioBtn.addEventListener('click', () => {
+            const note = getNote();
+            if (!note) return;
             note.priority = note.priority === 1 ? 2 : note.priority === 2 ? 3 : 1;
             note.updatedAt = Date.now();
             store.saveNotes();
@@ -369,7 +376,10 @@
         delBtn.textContent = '×';
         delBtn.title = t('noteDeleteTitle');
         delBtn.setAttribute('aria-label', t('noteDeleteTitle'));
-        delBtn.addEventListener('click', () => deleteNote(note, el));
+        delBtn.addEventListener('click', () => {
+            const note = getNote();
+            if (note) deleteNote(note, el);
+        });
 
         header.append(leftGroup, delBtn);
 
@@ -389,6 +399,8 @@
             dot.title = t('noteColorTitle', { color: colorName });
             dot.setAttribute('aria-label', t('noteColorAria', { color: colorName }));
             dot.addEventListener('click', () => {
+                const note = getNote();
+                if (!note) return;
                 note.color = c;
                 note.updatedAt = Date.now();
                 el.dataset.color = c;
@@ -408,14 +420,19 @@
         textarea.rows = 2;
         textarea.placeholder = t('notePlaceholder');
         textarea.setAttribute('aria-label', t('noteBodyAria'));
-        textarea.value = note.text || '';
+        textarea.value = initialNote.text || '';
         textarea.addEventListener('input', () => {
+            const note = getNote();
+            if (!note) return;
             note.text = textarea.value;
             note.updatedAt = Date.now();
             resizeTextarea(textarea);
             store.saveNotes();
         });
-        textarea.addEventListener('focus', () => bringToFront(note, el));
+        textarea.addEventListener('focus', () => {
+            const note = getNote();
+            if (note) bringToFront(note, el);
+        });
 
         const strikeLine = document.createElement('span');
         strikeLine.className = 'post-it-strike';
@@ -429,6 +446,8 @@
         el.addEventListener('pointerdown', (e) => {
             if (e.button !== 0 && e.pointerType === 'mouse') return;
             if (e.target.closest('textarea, button, input, label')) return;
+            const note = getNote();
+            if (!note) return;
             e.preventDefault();
             bringToFront(note, el);
             el.classList.add('dragging');
@@ -446,6 +465,8 @@
 
         el.addEventListener('pointermove', (e) => {
             if (!dragState || e.pointerId !== dragState.pointerId) return;
+            const note = getNote();
+            if (!note) return;
             const maxX = canvas.offsetWidth - el.offsetWidth - 14;
             const maxY = canvas.offsetHeight - el.offsetHeight - 14;
             note.x = Math.max(22, Math.min(maxX, Math.round(dragState.origX + (e.clientX - dragState.startX))));
@@ -456,20 +477,23 @@
 
         const endDrag = (e) => {
             if (!dragState || e.pointerId !== dragState.pointerId) return;
-            const moved = note.x !== dragState.origX || note.y !== dragState.origY;
+            const note = getNote();
+            const moved = note ? (note.x !== dragState.origX || note.y !== dragState.origY) : false;
             el.releasePointerCapture?.(e.pointerId);
             dragState = null;
             el.classList.remove('dragging');
             document.body.classList.remove('is-dragging-note');
-            if (moved) note.updatedAt = Date.now();
-            store.saveNotes();
+            if (note) {
+                if (moved) note.updatedAt = Date.now();
+                store.saveNotes();
+            }
         };
 
         el.addEventListener('pointerup', endDrag);
         el.addEventListener('pointercancel', endDrag);
 
         el.append(header, bodyWrap, footer);
-        updateNoteElement(el, note);
+        updateNoteElement(el, initialNote);
         return el;
     };
 
@@ -609,15 +633,18 @@
         }
     };
 
-    const createMediaElement = (item) => {
+    const createMediaElement = (initialItem) => {
+        const mediaId = initialItem.id;
+        const getItem = () => state.media.find((m) => m.id === mediaId);
+
         const el = document.createElement('article');
-        el.className = `media-note ${item.kind === 'gif' ? 'is-gif' : 'is-photo'}`;
-        el.dataset.id = item.id;
+        el.className = `media-note ${initialItem.kind === 'gif' ? 'is-gif' : 'is-photo'}`;
+        el.dataset.id = mediaId;
 
         const frame = document.createElement('div');
         frame.className = 'media-frame';
 
-        if (item.kind === 'gif') {
+        if (initialItem.kind === 'gif') {
             const topSprockets = document.createElement('div');
             topSprockets.className = 'film-sprockets film-sprockets-top';
             topSprockets.setAttribute('aria-hidden', 'true');
@@ -630,12 +657,12 @@
         const img = document.createElement('img');
         img.className = 'media-img';
         img.draggable = false;
-        img.alt = item.caption || (item.kind === 'gif' ? 'GIF' : 'Photo');
+        img.alt = initialItem.caption || (initialItem.kind === 'gif' ? 'GIF' : 'Photo');
 
         let freezeCanvas = null;
         let toggleBtn = null;
 
-        if (item.kind === 'gif') {
+        if (initialItem.kind === 'gif') {
             freezeCanvas = document.createElement('canvas');
             freezeCanvas.className = 'gif-freeze-canvas';
             freezeCanvas.setAttribute('aria-hidden', 'true');
@@ -646,6 +673,8 @@
             toggleBtn.append(createSvgIcon('pause'), createSvgIcon('play'));
             toggleBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
+                const item = getItem();
+                if (!item) return;
                 item.paused = !item.paused;
                 if (item.paused) {
                     drawFrozenGifFrame(img, freezeCanvas);
@@ -666,7 +695,7 @@
 
         frame.appendChild(stage);
 
-        if (item.kind === 'gif') {
+        if (initialItem.kind === 'gif') {
             const bottomSprockets = document.createElement('div');
             bottomSprockets.className = 'film-sprockets film-sprockets-bottom';
             bottomSprockets.setAttribute('aria-hidden', 'true');
@@ -679,7 +708,8 @@
         delBtn.textContent = '×';
         delBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            deleteMediaItem(item, el);
+            const item = getItem();
+            if (item) deleteMediaItem(item, el);
         });
 
         const resizeHandle = document.createElement('button');
@@ -691,26 +721,36 @@
         captionInput.className = 'media-caption';
         captionInput.maxLength = 140;
         captionInput.addEventListener('input', () => {
+            const item = getItem();
+            if (!item) return;
             item.caption = captionInput.value;
             img.alt = item.caption || (item.kind === 'gif' ? 'GIF' : 'Photo');
             captionInput.classList.toggle('has-text', Boolean(item.caption));
             store.saveMedia();
         });
-        captionInput.addEventListener('focus', () => bringToFront(item, el));
+        captionInput.addEventListener('focus', () => {
+            const item = getItem();
+            if (item) bringToFront(item, el);
+        });
 
         // Load binary blob from IndexedDB
         if (mediaStore) {
-            mediaStore.getBlob(item.id).then((blob) => {
+            mediaStore.getBlob(mediaId).then((blob) => {
                 if (!blob || !el.isConnected) return;
-                revokeMediaUrl(item.id);
+                const current = getItem();
+                revokeMediaUrl(mediaId);
                 const url = URL.createObjectURL(blob);
-                blobUrls.set(item.id, url);
+                blobUrls.set(mediaId, url);
                 img.onload = () => {
-                    if (item.kind === 'gif' && item.paused && freezeCanvas) {
+                    const live = getItem();
+                    if (live && live.kind === 'gif' && live.paused && freezeCanvas) {
                         drawFrozenGifFrame(img, freezeCanvas);
                     }
                 };
                 img.src = url;
+                if (current && current.kind === 'gif' && current.paused && freezeCanvas && img.complete) {
+                    drawFrozenGifFrame(img, freezeCanvas);
+                }
             });
         }
 
@@ -720,6 +760,8 @@
         el.addEventListener('pointerdown', (e) => {
             if (e.button !== 0 && e.pointerType === 'mouse') return;
             if (e.target.closest('button, input, .media-resize-handle')) return;
+            const item = getItem();
+            if (!item) return;
             e.preventDefault();
             bringToFront(item, el);
             el.classList.add('dragging');
@@ -737,6 +779,8 @@
 
         el.addEventListener('pointermove', (e) => {
             if (!dragState || e.pointerId !== dragState.pointerId) return;
+            const item = getItem();
+            if (!item) return;
             const maxX = canvas.offsetWidth - el.offsetWidth - 14;
             const maxY = canvas.offsetHeight - el.offsetHeight - 14;
             item.x = Math.max(22, Math.min(maxX, Math.round(dragState.origX + (e.clientX - dragState.startX))));
@@ -751,7 +795,7 @@
             dragState = null;
             el.classList.remove('dragging');
             document.body.classList.remove('is-dragging-note');
-            store.saveMedia();
+            if (getItem()) store.saveMedia();
         };
 
         el.addEventListener('pointerup', endDrag);
@@ -762,6 +806,8 @@
 
         resizeHandle.addEventListener('pointerdown', (e) => {
             if (e.button !== 0 && e.pointerType === 'mouse') return;
+            const item = getItem();
+            if (!item) return;
             e.preventDefault();
             e.stopPropagation();
             bringToFront(item, el);
@@ -776,6 +822,8 @@
 
         resizeHandle.addEventListener('pointermove', (e) => {
             if (!resizeState || e.pointerId !== resizeState.pointerId) return;
+            const item = getItem();
+            if (!item) return;
             const delta = (e.clientX - resizeState.startX + (e.clientY - resizeState.startY) * 0.45);
             const nextW = Math.max(140, Math.min(520, Math.round(resizeState.origW + delta)));
             item.width = nextW;
@@ -789,14 +837,14 @@
             if (!resizeState || e.pointerId !== resizeState.pointerId) return;
             resizeHandle.releasePointerCapture?.(e.pointerId);
             resizeState = null;
-            store.saveMedia();
+            if (getItem()) store.saveMedia();
         };
 
         resizeHandle.addEventListener('pointerup', endResize);
         resizeHandle.addEventListener('pointercancel', endResize);
 
         el.append(frame, captionInput, delBtn, resizeHandle);
-        updateMediaElement(el, item);
+        updateMediaElement(el, initialItem);
         return el;
     };
 
@@ -834,7 +882,7 @@
         }
     };
 
-    const showNotice = (key) => {
+    const showNotice = (key, vars = null) => {
         if (!undoToastEl) return;
         if (lastDeleted) commitPendingBlobDeletion();
         clearTimeout(undoTimerId);
@@ -842,7 +890,7 @@
 
         undoToastEl.textContent = '';
         const msg = document.createElement('span');
-        msg.textContent = t(key);
+        msg.textContent = t(key, vars);
         undoToastEl.appendChild(msg);
         undoToastEl.classList.remove('hidden');
 
@@ -1106,14 +1154,15 @@
     });
 
     WorkApp.whiteboard = {
-        syncFromStore() {
-            for (const el of noteElements.values()) el.remove();
-            noteElements.clear();
-            for (const [id, el] of mediaElements.entries()) {
-                el.remove();
-                revokeMediaUrl(id);
+        showNotice,
+        syncFromStore({ forceReloadMedia = false } = {}) {
+            if (forceReloadMedia) {
+                for (const [id, el] of mediaElements.entries()) {
+                    el.remove();
+                    revokeMediaUrl(id);
+                }
+                mediaElements.clear();
             }
-            mediaElements.clear();
             syncBoard();
         },
         refreshLanguage() {

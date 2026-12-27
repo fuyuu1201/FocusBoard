@@ -18,9 +18,15 @@ function buildFirebaseMockRoutes(options = {}) {
     };
 
     const appStub = `
+        const apps = [];
+        export function getApps() { return apps; }
+        export function getApp() { return apps[0]; }
         export function initializeApp(config) {
             window.__fbMock.config = config;
-            return { name: '[DEFAULT]', options: config };
+            const app = { name: '[DEFAULT]', options: config };
+            apps.length = 0;
+            apps.push(app);
+            return app;
         }
     `;
 
@@ -60,9 +66,12 @@ function buildFirebaseMockRoutes(options = {}) {
                 displayName: 'Test Student',
                 providerData: [{ providerId: provider.providerId }]
             };
+            const isSameUid = window.__fbMock.currentUser?.uid === user.uid;
             window.__fbMock.currentUser = user;
             auth.currentUser = user;
-            window.__fbMock.authListeners.forEach((cb) => cb(user));
+            if (!isSameUid || !window.__fbMock.skipAuthRefireOnSameUid) {
+                window.__fbMock.authListeners.forEach((cb) => cb(user));
+            }
             return Promise.resolve({ user });
         }
         export function signOut(auth) {
@@ -137,7 +146,8 @@ function buildFirebaseMockRoutes(options = {}) {
                 nextGetDocError: null,
                 nextSetDocError: null,
                 holdGetDoc: false,
-                releaseGetDoc: null
+                releaseGetDoc: null,
+                skipAuthRefireOnSameUid: false
             };
         }, initialRemoteDoc);
 
@@ -738,6 +748,371 @@ test.describe('Cloud Sync', () => {
         await freshPage.locator('#btn-open-settings').click();
         await expect.poll(() => freshPage.evaluate(() => window.WorkApp.cloudSync.loadSdk())).toBeNull();
         await freshPage.close();
+
+        const health = await mon.assertClean();
+        expect(health.pageErrors).toEqual([]);
+        expect(health.cspViolations).toEqual([]);
+    });
+
+    test('C1: shared-origin Auth session does NOT auto-sync before explicit opt-in; explicit sign-in syncs even when UID is unchanged', async ({ page }) => {
+        const mon = attachStrictMonitors(page);
+        const now = Date.now();
+        const mock = buildFirebaseMockRoutes({
+            initialRemoteDoc: {
+                schemaVersion: 1,
+                updatedAt: now - 1000,
+                notes: [{ id: 'remote-shared', text: 'Shared remote note', done: false, color: 'blue', priority: 1, x: 50, y: 50, zIndex: 10, tilt: 0, createdAt: now - 2000, updatedAt: now - 1000 }],
+                tombstones: {},
+                history: {},
+                subjects: [],
+                subjectTombstones: {},
+                historyBySubject: {},
+                preferences: { updatedAt: now - 1000, dailyGoalHours: 4, theme: 'cork', mode: 'light', lang: 'en', activeSubjectId: '', timer: { mode: 'timer', presetMinutes: 25, countWork: true } }
+            }
+        });
+        await mock.install(page);
+
+        // Pre-seed shared-origin Auth session (as if user signed into AnkiCreator first)
+        await page.addInitScript(() => {
+            window.__fbMock.currentUser = {
+                uid: 'uid-test-123',
+                email: 'student@example.com',
+                providerData: [{ providerId: 'google.com' }]
+            };
+            window.__fbMock.skipAuthRefireOnSameUid = true;
+        });
+
+        await page.goto('/');
+        await page.locator('#btn-open-settings').click();
+        await expect.poll(() => page.evaluate(() => window.__fbMock.authListeners.length)).toBe(1);
+        await page.waitForTimeout(300);
+
+        // MUST NOT silently auto-enable or read/write Firestore
+        const beforeOptIn = await page.evaluate(() => ({
+            reads: window.__fbMock.reads,
+            writes: window.__fbMock.writes.length,
+            flag: localStorage.getItem('focusboard_cloud_sync_enabled_v1')
+        }));
+        expect(beforeOptIn.reads).toBe(0);
+        expect(beforeOptIn.writes).toBe(0);
+        expect(beforeOptIn.flag).toBeNull();
+        await expect(page.locator('#cloud-signed-out')).toBeVisible();
+        await expect(page.locator('#cloud-signed-in')).toBeHidden();
+
+        // Explicit click on Google Sign-In opts in & syncs even though onAuthStateChanged does NOT re-fire for same UID
+        await page.locator('#btn-cloud-google').click();
+        await expect(page.locator('#cloud-signed-in')).toBeVisible();
+        await expect(page.locator('#cloud-status-text')).toHaveText('Synced');
+        const afterOptIn = await page.evaluate(() => ({
+            reads: window.__fbMock.reads,
+            flag: localStorage.getItem('focusboard_cloud_sync_enabled_v1'),
+            noteIds: window.WorkApp.store.state.notes.map((n) => n.id)
+        }));
+        expect(afterOptIn.reads).toBe(1);
+        expect(afterOptIn.flag).toBe('1');
+        expect(afterOptIn.noteIds).toContain('remote-shared');
+
+        const health = await mon.assertClean();
+        expect(health.pageErrors).toEqual([]);
+        expect(health.cspViolations).toEqual([]);
+    });
+
+    test('H4: cross-app sign-out (onAuthStateChanged(null)) clears flag, cancels pending push, resets lastPullAt, and keeps local data', async ({ page }) => {
+        const mon = attachStrictMonitors(page);
+        const now = Date.now();
+        const mock = buildFirebaseMockRoutes({
+            initialRemoteDoc: {
+                schemaVersion: 1,
+                updatedAt: now - 1000,
+                notes: [{ id: 'keep-local-note', text: 'Keep me safe', done: false, color: 'yellow', priority: 2, x: 40, y: 40, zIndex: 10, tilt: 0, createdAt: now - 2000, updatedAt: now - 1000 }],
+                tombstones: {},
+                history: {},
+                subjects: [],
+                subjectTombstones: {},
+                historyBySubject: {},
+                preferences: { updatedAt: now - 1000, dailyGoalHours: 4, theme: 'cork', mode: 'light', lang: 'en', activeSubjectId: '', timer: { mode: 'timer', presetMinutes: 25, countWork: true } }
+            }
+        });
+        await mock.install(page);
+
+        await page.goto('/');
+        await page.locator('#btn-open-settings').click();
+        await expect.poll(() => page.evaluate(() => window.__fbMock.config?.projectId)).toBe('fuyuu-study-sync');
+        await page.locator('#btn-cloud-google').click();
+        await expect(page.locator('#cloud-signed-in')).toBeVisible();
+
+        const writesBefore = await page.evaluate(() => window.__fbMock.writes.length);
+        // Schedule a pending write, then simulate sibling app calling signOut()
+        await page.evaluate(() => {
+            window.WorkApp.cloudSync.schedulePush();
+            window.__fbMock.currentUser = null;
+            window.__fbMock.authListeners.forEach((cb) => cb(null));
+        });
+        await expect(page.locator('#cloud-signed-out')).toBeVisible();
+        await page.waitForTimeout(2800);
+
+        const afterCrossSignOut = await page.evaluate(() => ({
+            flag: localStorage.getItem('focusboard_cloud_sync_enabled_v1'),
+            writes: window.__fbMock.writes.length,
+            noteIds: window.WorkApp.store.state.notes.map((n) => n.id)
+        }));
+        expect(afterCrossSignOut.flag).toBeNull();
+        expect(afterCrossSignOut.writes).toBe(writesBefore);
+        expect(afterCrossSignOut.noteIds).toContain('keep-local-note');
+
+        // Re-auth later in the same session still triggers initial pull (lastPullAt was reset)
+        const readsBefore = await page.evaluate(() => window.__fbMock.reads);
+        await page.locator('#btn-cloud-google').click();
+        await expect.poll(() => page.evaluate(() => window.__fbMock.reads)).toBeGreaterThan(readsBefore);
+
+        const health = await mon.assertClean();
+        expect(health.pageErrors).toEqual([]);
+        expect(health.cspViolations).toEqual([]);
+    });
+
+    test('H1: background pull reconciles in-place without losing focused note caret, handlers, or Polaroid blob URL', async ({ page }) => {
+        const mon = attachStrictMonitors(page);
+        const now = Date.now();
+        const { createTestPng } = require('./helpers');
+        const mock = buildFirebaseMockRoutes({
+            initialRemoteDoc: {
+                schemaVersion: 1,
+                updatedAt: now - 1000,
+                notes: [
+                    { id: 'focus-note', text: 'Hello world', done: false, color: 'yellow', priority: 2, x: 40, y: 40, zIndex: 10, tilt: 0, createdAt: now - 5000, updatedAt: now - 1000 }
+                ],
+                tombstones: {},
+                history: {},
+                subjects: [],
+                subjectTombstones: {},
+                historyBySubject: {},
+                preferences: { updatedAt: now - 1000, dailyGoalHours: 4, theme: 'cork', mode: 'light', lang: 'en', activeSubjectId: '', timer: { mode: 'timer', presetMinutes: 25, countWork: true } }
+            }
+        });
+        await mock.install(page);
+
+        await page.goto('/');
+        await page.locator('#photo-file-input').setInputFiles({
+            name: 'stay-mounted.png',
+            mimeType: 'image/png',
+            buffer: createTestPng(80, 60)
+        });
+        await expect(page.locator('.media-note.is-photo .media-img')).toHaveCount(1);
+        await expect.poll(() => page.locator('.media-note.is-photo .media-img').getAttribute('src')).toMatch(/^blob:/);
+        const originalBlobSrc = await page.locator('.media-note.is-photo .media-img').getAttribute('src');
+
+        await page.locator('#btn-open-settings').click();
+        await expect.poll(() => page.evaluate(() => window.__fbMock.config?.projectId)).toBe('fuyuu-study-sync');
+        await page.locator('#btn-cloud-google').click();
+        await expect(page.locator('#cloud-status-text')).toHaveText('Synced');
+        await page.keyboard.press('Escape');
+
+        // Focus note textarea with caret at index 5 and prepare a remote doc with a new note + updated remote text for focus-note
+        const textarea = page.locator('.post-it[data-id="focus-note"] textarea');
+        await textarea.focus();
+        await textarea.evaluate((el) => el.setSelectionRange(5, 5));
+
+        await page.evaluate(() => {
+            window.__fbMock.remoteDoc = {
+                ...window.__fbMock.remoteDoc,
+                notes: [
+                    { id: 'focus-note', text: 'REMOTE OVERWRITE ATTEMPT', done: false, color: 'yellow', priority: 2, x: 40, y: 40, zIndex: 10, tilt: 0, createdAt: Date.now() - 5000, updatedAt: Date.now() + 1000 },
+                    { id: 'second-remote', text: 'Arrived in background', done: false, color: 'green', priority: 1, x: 300, y: 60, zIndex: 12, tilt: 0, createdAt: Date.now() - 1000, updatedAt: Date.now() }
+                ]
+            };
+        });
+
+        await page.evaluate(() => window.WorkApp.cloudSync.syncNow('focus'));
+        await expect(page.locator('.post-it[data-id="second-remote"]')).toBeVisible();
+
+        const check = await page.evaluate(() => {
+            const ta = document.querySelector('.post-it[data-id="focus-note"] textarea');
+            const img = document.querySelector('.media-note.is-photo .media-img');
+            return {
+                isFocused: document.activeElement === ta,
+                value: ta?.value,
+                caret: ta?.selectionStart,
+                blobSrc: img?.getAttribute('src')
+            };
+        });
+        expect(check.isFocused).toBe(true);
+        expect(check.value).toBe('Hello world');
+        expect(check.caret).toBe(5);
+        expect(check.blobSrc).toBe(originalBlobSrc);
+
+        // Ensure event handler still mutates the live state.notes entry after merge (no stale closure)
+        await page.locator('.post-it[data-id="focus-note"] .prio-badge').click();
+        const updatedPrio = await page.evaluate(() => window.WorkApp.store.state.notes.find((n) => n.id === 'focus-note')?.priority);
+        expect(updatedPrio).toBe(3);
+
+        const health = await mon.assertClean();
+        expect(health.pageErrors).toEqual([]);
+        expect(health.cspViolations).toEqual([]);
+    });
+
+    test('H5, M7, M6, L4, M3, M8: clock-skew clamp, caps, subject color/recreate, pull dedupe, key-order diff, pagehide flush, visible 800 KB notice', async ({ page }) => {
+        const mon = attachStrictMonitors(page);
+        const now = Date.now();
+        const mock = buildFirebaseMockRoutes({
+            initialRemoteDoc: {
+                schemaVersion: 1,
+                updatedAt: now - 1000,
+                notes: [
+                    { updatedAt: now - 1000, createdAt: now - 2000, tilt: 0, zIndex: 10, y: 40, x: 40, priority: 2, color: 'yellow', done: false, text: 'Order test', id: 'n-order' }
+                ],
+                tombstones: {},
+                history: {},
+                subjects: [],
+                subjectTombstones: {},
+                historyBySubject: {},
+                preferences: {
+                    timer: { countWork: true, presetMinutes: 25, mode: 'timer' },
+                    activeSubjectId: '',
+                    lang: 'en',
+                    mode: 'light',
+                    theme: 'cork',
+                    dailyGoalHours: 4,
+                    updatedAt: now - 1000
+                }
+            }
+        });
+        await mock.install(page);
+        await page.goto('/');
+
+        // H5 & M7 unit checks
+        const unit = await page.evaluate(() => {
+            const cs = window.WorkApp.cloudSync;
+            const tNow = 1_800_000_000_000;
+            const dayMs = 24 * 60 * 60 * 1000;
+
+            const hugeTombstones = {};
+            for (let i = 0; i < 1200; i++) hugeTombstones[`t-${i}`] = tNow - i;
+            hugeTombstones['future-t'] = tNow + 99 * dayMs;
+
+            const hugeHistory = {};
+            for (let i = 0; i < 1700; i++) {
+                const d = new Date(tNow - i * dayMs);
+                const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+                hugeHistory[key] = 600;
+            }
+
+            const sanitized = cs.sanitizeCloudPayload({
+                tombstones: hugeTombstones,
+                history: hugeHistory,
+                subjectTombstones: { 'future-s': tNow + 99 * dayMs }
+            }, tNow);
+
+            const mergedSubj = cs.mergeCloudState(
+                {
+                    subjects: [
+                        { id: 's-color', name: 'Math', color: '#3E6B52', updatedAt: tNow - 5000 },
+                        { id: 's-recreate', name: 'Chem', color: '#8B5E83', updatedAt: tNow - 500 }
+                    ],
+                    subjectTombstones: {}
+                },
+                {
+                    subjects: [
+                        { id: 's-color', name: 'Math', color: '#C46A3B', updatedAt: tNow - 1000 }
+                    ],
+                    subjectTombstones: {
+                        's-recreate': tNow - 3000
+                    }
+                },
+                tNow
+            );
+
+            // L4 key-order-independent canonical diff
+            const diffSame = cs.canonicalizeForDiff({
+                notes: [{ id: 'a', text: '1' }, { id: 'b', text: '2' }],
+                tombstones: { x: 1, y: 2 },
+                history: { '2026-12-01': 10, '2026-12-02': 20 },
+                subjects: [],
+                subjectTombstones: {},
+                historyBySubject: {},
+                preferences: { lang: 'en', theme: 'cork' }
+            }) === cs.canonicalizeForDiff({
+                notes: [{ text: '2', id: 'b' }, { text: '1', id: 'a' }],
+                tombstones: { y: 2, x: 1 },
+                history: { '2026-12-02': 20, '2026-12-01': 10 },
+                subjects: [],
+                subjectTombstones: {},
+                historyBySubject: {},
+                preferences: { theme: 'cork', lang: 'en' }
+            });
+
+            return {
+                futureNoteTs: sanitized.tombstones['future-t'],
+                futureSubjTs: sanitized.subjectTombstones['future-s'],
+                maxAllowedFuture: tNow + 5 * 60 * 1000,
+                tombstoneCount: Object.keys(sanitized.tombstones).length,
+                historyCount: Object.keys(sanitized.history).length,
+                updatedColor: mergedSubj.subjects.find((s) => s.id === 's-color')?.color,
+                recreatedPresent: mergedSubj.subjects.some((s) => s.id === 's-recreate'),
+                recreateTombstone: mergedSubj.subjectTombstones['s-recreate'],
+                diffSame
+            };
+        });
+
+        expect(unit.futureNoteTs).toBeLessThanOrEqual(unit.maxAllowedFuture);
+        expect(unit.futureSubjTs).toBeLessThanOrEqual(unit.maxAllowedFuture);
+        expect(unit.tombstoneCount).toBe(1000);
+        expect(unit.historyCount).toBe(1500);
+        expect(unit.updatedColor).toBe('#C46A3B');
+        expect(unit.recreatedPresent).toBe(true);
+        expect(unit.recreateTombstone).toBeUndefined();
+        expect(unit.diffSame).toBe(true);
+
+        // Sign in, verify L4 (0 extra write for reordered remote doc) and M6 (concurrent syncNow deduped to 1 read)
+        await page.locator('#btn-open-settings').click();
+        await expect.poll(() => page.evaluate(() => window.__fbMock.config?.projectId)).toBe('fuyuu-study-sync');
+        await page.locator('#btn-cloud-google').click();
+        await expect(page.locator('#cloud-status-text')).toHaveText('Synced');
+
+        const countsBefore = await page.evaluate(() => ({
+            reads: window.__fbMock.reads,
+            writes: window.__fbMock.writes.length
+        }));
+        await page.evaluate(async () => {
+            await Promise.all([
+                window.WorkApp.cloudSync.syncNow('manual'),
+                window.WorkApp.cloudSync.syncNow('focus')
+            ]);
+        });
+        const countsAfter = await page.evaluate(() => ({
+            reads: window.__fbMock.reads,
+            writes: window.__fbMock.writes.length
+        }));
+        expect(countsAfter.reads - countsBefore.reads).toBe(1);
+        expect(countsAfter.writes).toBe(countsBefore.writes);
+
+        // M3: pagehide flushes pending dirty state immediately
+        await page.keyboard.press('Escape');
+        await page.evaluate(() => {
+            window.WorkApp.store.addWorkSeconds(10);
+            window.dispatchEvent(new Event('pagehide'));
+        });
+        await expect.poll(() => page.evaluate(() => window.__fbMock.writes.length)).toBe(countsAfter.writes + 1);
+
+        // M8: background >800 KB failure surfaces visible toast outside Settings
+        await page.evaluate(async () => {
+            const bigText = 'B'.repeat(3900);
+            window.WorkApp.store.state.notes = Array.from({ length: 230 }, (_, i) => ({
+                id: `bg-huge-${i}`,
+                text: bigText,
+                done: false,
+                color: 'yellow',
+                priority: 2,
+                x: 40,
+                y: 40,
+                zIndex: 10,
+                tilt: 0,
+                createdAt: Date.now(),
+                updatedAt: Date.now()
+            }));
+            await window.WorkApp.cloudSync.pushNow();
+        });
+        await expect(page.locator('#undo-toast')).toBeVisible();
+        await expect(page.locator('#undo-toast')).toContainText('800');
 
         const health = await mon.assertClean();
         expect(health.pageErrors).toEqual([]);

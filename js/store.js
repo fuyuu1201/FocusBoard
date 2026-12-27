@@ -19,6 +19,9 @@ window.WorkApp = window.WorkApp || {};
     };
 
     const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+    const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
+    const MAX_TOMBSTONES = 1000;
+    const MAX_HISTORY_DAYS = 1500;
     const VALID_TIMER_MODES = new Set(['timer', 'stopwatch']);
 
     const VALID_COLORS = new Set(['yellow', 'blue', 'green', 'rose', 'violet']);
@@ -125,12 +128,17 @@ window.WorkApp = window.WorkApp || {};
 
     const sanitizeHistory = (raw) => {
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-        const clean = Object.create(null);
+        const entries = [];
         for (const [k, v] of Object.entries(raw)) {
             if (FORBIDDEN_KEYS.has(k) || !ISO_DATE_RE.test(k)) continue;
             const secs = Number(v);
             if (!Number.isFinite(secs) || secs <= 0 || secs > 86400 * 7) continue;
-            clean[k] = Math.round(secs);
+            entries.push([k, Math.round(secs)]);
+        }
+        entries.sort((a, b) => b[0].localeCompare(a[0]));
+        const clean = Object.create(null);
+        for (let i = 0; i < Math.min(entries.length, MAX_HISTORY_DAYS); i++) {
+            clean[entries[i][0]] = entries[i][1];
         }
         return Object.assign({}, clean);
     };
@@ -142,7 +150,7 @@ window.WorkApp = window.WorkApp || {};
         return SUBJECT_PALETTE[fallbackIdx % SUBJECT_PALETTE.length];
     };
 
-    const sanitizeSubject = (raw, fallbackIdx = 0) => {
+    const sanitizeSubject = (raw, fallbackIdx = 0, nowMs = Date.now()) => {
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
         const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 40) : '';
         if (!name) return null;
@@ -153,17 +161,18 @@ window.WorkApp = window.WorkApp || {};
         return {
             id,
             name,
-            color: sanitizeSubjectColor(raw.color, fallbackIdx)
+            color: sanitizeSubjectColor(raw.color, fallbackIdx),
+            updatedAt: sanitizeTimestamp(raw.updatedAt, nowMs)
         };
     };
 
     const MAX_SUBJECTS = 24;
-    const sanitizeSubjects = (raw) => {
+    const sanitizeSubjects = (raw, nowMs = Date.now()) => {
         if (!Array.isArray(raw)) return null;
         const seen = new Set();
         const result = [];
         raw.slice(0, MAX_SUBJECTS).forEach((item, idx) => {
-            const clean = sanitizeSubject(item, idx);
+            const clean = sanitizeSubject(item, idx, nowMs);
             if (!clean || seen.has(clean.id)) return;
             seen.add(clean.id);
             result.push(clean);
@@ -173,7 +182,7 @@ window.WorkApp = window.WorkApp || {};
 
     const sanitizeHistoryBySubject = (raw) => {
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-        const clean = Object.create(null);
+        const entries = [];
         for (const [dateKey, perSubj] of Object.entries(raw)) {
             if (FORBIDDEN_KEYS.has(dateKey) || !ISO_DATE_RE.test(dateKey)) continue;
             if (!perSubj || typeof perSubj !== 'object' || Array.isArray(perSubj)) continue;
@@ -186,27 +195,38 @@ window.WorkApp = window.WorkApp || {};
                 dayMap[subjId] = Math.round(secs);
                 hasAny = true;
             }
-            if (hasAny) clean[dateKey] = Object.assign({}, dayMap);
+            if (hasAny) entries.push([dateKey, Object.assign({}, dayMap)]);
+        }
+        entries.sort((a, b) => b[0].localeCompare(a[0]));
+        const clean = Object.create(null);
+        for (let i = 0; i < Math.min(entries.length, MAX_HISTORY_DAYS); i++) {
+            clean[entries[i][0]] = entries[i][1];
         }
         return Object.assign({}, clean);
     };
 
-    const sanitizeTimestamp = (raw) => {
+    const sanitizeTimestamp = (raw, nowMs = Date.now()) => {
         if (raw === null || raw === undefined || raw === '') return 0;
         const num = Number(raw);
         if (!Number.isFinite(num) || num <= 0) return 0;
-        return Math.round(num);
+        const maxTs = Math.floor(nowMs + MAX_FUTURE_SKEW_MS);
+        return Math.min(Math.round(num), maxTs);
     };
 
     const sanitizeTombstones = (raw, nowMs = Date.now()) => {
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-        const clean = Object.create(null);
+        const entries = [];
         for (const [id, val] of Object.entries(raw)) {
             if (FORBIDDEN_KEYS.has(id) || !id || id.length > 80) continue;
-            const ts = sanitizeTimestamp(val);
+            const ts = sanitizeTimestamp(val, nowMs);
             if (!ts) continue;
             if (nowMs - ts > TOMBSTONE_TTL_MS) continue;
-            clean[id] = ts;
+            entries.push([id, ts]);
+        }
+        entries.sort((a, b) => b[1] - a[1]);
+        const clean = Object.create(null);
+        for (let i = 0; i < Math.min(entries.length, MAX_TOMBSTONES); i++) {
+            clean[entries[i][0]] = entries[i][1];
         }
         return Object.assign({}, clean);
     };
@@ -223,7 +243,7 @@ window.WorkApp = window.WorkApp || {};
         return { mode, presetMinutes, countWork };
     };
 
-    const sanitizeNote = (raw, fallbackIndex = 0) => {
+    const sanitizeNote = (raw, fallbackIndex = 0, nowMs = Date.now()) => {
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
         const id = typeof raw.id === 'string' && raw.id.trim()
             ? raw.id.trim().slice(0, 80)
@@ -236,8 +256,8 @@ window.WorkApp = window.WorkApp || {};
         const tilt = Number.isFinite(Number(raw.tilt))
             ? Math.max(-2.5, Math.min(2.5, Number(raw.tilt)))
             : computeStableTilt(id);
-        const createdAt = sanitizeTimestamp(raw.createdAt);
-        const updatedAt = sanitizeTimestamp(raw.updatedAt);
+        const createdAt = sanitizeTimestamp(raw.createdAt, nowMs);
+        const updatedAt = sanitizeTimestamp(raw.updatedAt, nowMs);
 
         return {
             id,
@@ -254,12 +274,12 @@ window.WorkApp = window.WorkApp || {};
         };
     };
 
-    const sanitizeNotes = (raw) => {
+    const sanitizeNotes = (raw, nowMs = Date.now()) => {
         if (!Array.isArray(raw)) return null;
         const seen = new Set();
         const result = [];
         raw.slice(0, 500).forEach((item, idx) => {
-            const clean = sanitizeNote(item, idx);
+            const clean = sanitizeNote(item, idx, nowMs);
             if (!clean || FORBIDDEN_KEYS.has(clean.id) || seen.has(clean.id)) return;
             seen.add(clean.id);
             result.push(clean);
@@ -447,6 +467,9 @@ window.WorkApp = window.WorkApp || {};
         MAX_SUBJECTS,
         MAX_MEDIA_ITEMS,
         TOMBSTONE_TTL_MS,
+        MAX_FUTURE_SKEW_MS,
+        MAX_TOMBSTONES,
+        MAX_HISTORY_DAYS,
         FORBIDDEN_KEYS,
         safeGetItem,
         safeSetItem,
@@ -556,10 +579,12 @@ window.WorkApp = window.WorkApp || {};
             if (state.subjects.length >= MAX_SUBJECTS) return null;
             const trimmed = typeof name === 'string' ? name.trim().slice(0, 40) : '';
             if (!trimmed) return null;
+            const now = Date.now();
             const subject = {
-                id: `subj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                id: `subj-${now}-${Math.random().toString(36).slice(2, 6)}`,
                 name: trimmed,
-                color: sanitizeSubjectColor(color, state.subjects.length)
+                color: sanitizeSubjectColor(color, state.subjects.length),
+                updatedAt: now
             };
             state.subjects.push(subject);
             this.clearSubjectDeletion(subject.id);
@@ -573,6 +598,7 @@ window.WorkApp = window.WorkApp || {};
             const subj = this.getSubjectById(id);
             if (!subj) return false;
             subj.color = sanitizeSubjectColor(color, 0);
+            subj.updatedAt = Date.now();
             this.saveSubjects();
             WorkApp.timer?.refreshSubjectUI?.();
             WorkApp.history?.renderHistoryModal();
@@ -860,7 +886,7 @@ window.WorkApp = window.WorkApp || {};
                 this.setActiveSubject('');
             }
 
-            WorkApp.whiteboard?.syncFromStore();
+            WorkApp.whiteboard?.syncFromStore({ forceReloadMedia: true });
             WorkApp.timer?.refreshSubjectUI?.();
             WorkApp.i18n?.applyAll();
             WorkApp.history?.renderHistoryModal();

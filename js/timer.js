@@ -640,6 +640,7 @@
 
     WorkApp.timer = {
         refreshSubjectUI,
+        flushWorkBuffer,
         applyPrefs(prefs) {
             if (isRunning || hasActiveProgress() || !prefs || typeof prefs !== 'object') return;
             const clean = store.sanitizeTimerPrefs ? store.sanitizeTimerPrefs(prefs) : prefs;
@@ -662,7 +663,9 @@
         }
     };
 
-    window.addEventListener('beforeunload', () => flushWorkBuffer({ cloudThrottleMs: 0 }));
+    const handleUnloadFlush = () => flushWorkBuffer({ cloudThrottleMs: 0 });
+    window.addEventListener('beforeunload', handleUnloadFlush);
+    window.addEventListener('pagehide', handleUnloadFlush);
     applyModeUI(mode);
     syncPresetUI(presetMinutes);
     refreshSubjectUI();

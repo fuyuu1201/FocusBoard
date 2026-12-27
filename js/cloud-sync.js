@@ -64,7 +64,7 @@ window.WorkApp = window.WorkApp || {};
         return clean;
     };
 
-    const sanitizePreferences = (raw) => {
+    const sanitizePreferences = (raw, nowMs = Date.now()) => {
         const src = stripForbiddenDeep(raw);
         const timer = sanitizeTimerPrefs(src.timer);
         const dailyGoalHours = sanitizeGoalHours(src.dailyGoalHours);
@@ -73,7 +73,7 @@ window.WorkApp = window.WorkApp || {};
         const lang = VALID_LANGS.has(src.lang) ? src.lang : 'fr';
         const rawActive = typeof src.activeSubjectId === 'string' ? src.activeSubjectId.trim().slice(0, 60) : '';
         const activeSubjectId = rawActive && !FORBIDDEN_KEYS.has(rawActive) ? rawActive : '';
-        const updatedAt = sanitizeTimestamp(src.updatedAt);
+        const updatedAt = sanitizeTimestamp(src.updatedAt, nowMs);
 
         return {
             updatedAt,
@@ -97,18 +97,18 @@ window.WorkApp = window.WorkApp || {};
                 subjects: [],
                 subjectTombstones: {},
                 historyBySubject: {},
-                preferences: sanitizePreferences(null)
+                preferences: sanitizePreferences(null, nowMs)
             };
         }
 
         const top = stripForbiddenDeep(raw);
-        const notes = sanitizeNotes(top.notes) || [];
+        const notes = sanitizeNotes(top.notes, nowMs) || [];
         const tombstones = sanitizeTombstones(top.tombstones, nowMs);
         const history = sanitizeHistory(top.history) || {};
-        const subjects = sanitizeSubjects(top.subjects) || [];
+        const subjects = sanitizeSubjects(top.subjects, nowMs) || [];
         const subjectTombstones = sanitizeTombstones(top.subjectTombstones, nowMs);
         const historyBySubject = sanitizeHistoryBySubject(top.historyBySubject) || {};
-        const preferences = sanitizePreferences(top.preferences);
+        const preferences = sanitizePreferences(top.preferences, nowMs);
         const validSubjectIds = new Set(subjects.map((s) => s.id));
         if (preferences.activeSubjectId && !validSubjectIds.has(preferences.activeSubjectId)) {
             preferences.activeSubjectId = '';
@@ -116,7 +116,7 @@ window.WorkApp = window.WorkApp || {};
 
         return {
             schemaVersion: SCHEMA_VERSION,
-            updatedAt: sanitizeTimestamp(top.updatedAt),
+            updatedAt: sanitizeTimestamp(top.updatedAt, nowMs),
             notes,
             tombstones,
             history,
@@ -196,7 +196,7 @@ window.WorkApp = window.WorkApp || {};
         }
         const finalHistory = Object.assign({}, mergedHistory);
 
-        // 5. Union subject tombstones (30-day TTL) and subjects by id (capped at MAX_SUBJECTS)
+        // 5. Union subject tombstones (30-day TTL) and merge subjects by id + updatedAt (capped at MAX_SUBJECTS)
         const mergedSubjectTombstones = Object.create(null);
         for (const src of [local.subjectTombstones, remote.subjectTombstones]) {
             for (const [id, ts] of Object.entries(src)) {
@@ -205,20 +205,37 @@ window.WorkApp = window.WorkApp || {};
                 mergedSubjectTombstones[id] = Math.max(mergedSubjectTombstones[id] || 0, ts);
             }
         }
-        const finalSubjectTombstones = Object.assign({}, mergedSubjectTombstones);
 
         const subjectMap = new Map();
         for (const subj of local.subjects) {
-            if (hasOwn(mergedSubjectTombstones, subj.id)) continue;
             subjectMap.set(subj.id, subj);
         }
         for (const subj of remote.subjects) {
-            if (hasOwn(mergedSubjectTombstones, subj.id)) continue;
-            if (!subjectMap.has(subj.id) && subjectMap.size < MAX_SUBJECTS) {
+            const existing = subjectMap.get(subj.id);
+            if (!existing) {
+                if (subjectMap.size < MAX_SUBJECTS) {
+                    subjectMap.set(subj.id, subj);
+                }
+            } else if ((subj.updatedAt || 0) > (existing.updatedAt || 0)) {
                 subjectMap.set(subj.id, subj);
             }
         }
-        const finalSubjects = Array.from(subjectMap.values());
+
+        const finalSubjects = [];
+        for (const [id, subj] of subjectMap.entries()) {
+            const deletedAt = hasOwn(mergedSubjectTombstones, id) ? mergedSubjectTombstones[id] : 0;
+            const subjUpdatedAt = subj.updatedAt || 0;
+            if (deletedAt && deletedAt >= subjUpdatedAt) {
+                subjectMap.delete(id);
+                continue;
+            }
+            if (deletedAt && subjUpdatedAt > deletedAt) {
+                // Subject was intentionally restored/recreated after deletion
+                delete mergedSubjectTombstones[id];
+            }
+            finalSubjects.push(subj);
+        }
+        const finalSubjectTombstones = Object.assign({}, mergedSubjectTombstones);
 
         // 6. Union per-subject daily history taking higher duration, clamped to day total
         const mergedBySubject = Object.create(null);
@@ -332,21 +349,40 @@ window.WorkApp = window.WorkApp || {};
         return sanitizeCloudPayload(raw);
     };
 
-    const canonicalizeForDiff = (payload) => JSON.stringify({
-        notes: payload.notes,
-        tombstones: payload.tombstones,
-        history: payload.history,
-        subjects: payload.subjects,
-        subjectTombstones: payload.subjectTombstones,
-        historyBySubject: payload.historyBySubject,
-        preferences: payload.preferences
-    });
+    const canonicalizeValue = (val) => {
+        if (Array.isArray(val)) return val.map(canonicalizeValue);
+        if (isPlainObject(val)) {
+            const out = {};
+            for (const key of Object.keys(val).sort()) {
+                out[key] = canonicalizeValue(val[key]);
+            }
+            return out;
+        }
+        return val;
+    };
+
+    const canonicalizeForDiff = (payload) => {
+        const sortedNotes = [...(payload.notes || [])].sort((a, b) => String(a.id || '').localeCompare(String(b.id || '')));
+        const sortedSubjects = [...(payload.subjects || [])].sort((a, b) => String(a.id || '').localeCompare(String(b.id || '')));
+        return JSON.stringify(canonicalizeValue({
+            notes: sortedNotes,
+            tombstones: payload.tombstones,
+            history: payload.history,
+            subjects: sortedSubjects,
+            subjectTombstones: payload.subjectTombstones,
+            historyBySubject: payload.historyBySubject,
+            preferences: payload.preferences
+        }));
+    };
 
     // Runtime state
     let sdkPromise = null;
     let resolvedSdk = null;
     let isLoadingSdk = false;
     let currentUser = null;
+    let hasOptedIn = safeGetItem(SYNC_ENABLED_KEY) === '1';
+    let isSigningIn = false;
+    let pullInFlightPromise = null;
     let syncStatus = 'idle'; // 'idle' | 'synced' | 'syncing' | 'offline' | 'error'
     let lastFeedback = null; // { key, vars, kind }
     let debounceTimerId = null;
@@ -546,22 +582,24 @@ window.WorkApp = window.WorkApp || {};
     };
 
     const pushPayload = async (payload, showUserFeedback = false) => {
-        if (!resolvedSdk || !currentUser || isFileProtocol()) return false;
+        if (!resolvedSdk || !currentUser || !hasOptedIn || isFileProtocol()) return false;
         const pushUid = currentUser.uid;
         const pushedVersion = dirtyVersion;
         const sizeBytes = estimatePayloadBytes(payload);
         if (sizeBytes > MAX_CLOUD_PAYLOAD_BYTES) {
+            const sizeKb = Math.round(sizeBytes / 1024);
+            const maxKb = Math.round(MAX_CLOUD_PAYLOAD_BYTES / 1024);
             setStatus('error');
-            showFeedback('cloudErrPayloadTooLarge', 'error', {
-                size: Math.round(sizeBytes / 1024),
-                max: Math.round(MAX_CLOUD_PAYLOAD_BYTES / 1024)
-            });
+            showFeedback('cloudErrPayloadTooLarge', 'error', { size: sizeKb, max: maxKb });
+            if (!document.getElementById('settings-modal')?.open) {
+                WorkApp.whiteboard?.showNotice?.('cloudErrPayloadTooLarge', { size: sizeKb, max: maxKb });
+            }
             return false;
         }
         try {
             const ref = getDocRef(resolvedSdk, pushUid);
             await resolvedSdk.setDoc(ref, payload);
-            if (!currentUser || currentUser.uid !== pushUid) return false;
+            if (!currentUser || currentUser.uid !== pushUid || !hasOptedIn) return false;
             lastPushAt = Date.now();
             if (dirtyVersion === pushedVersion) {
                 isDirty = false;
@@ -579,7 +617,7 @@ window.WorkApp = window.WorkApp || {};
 
     const pushNow = async (showUserFeedback = false) => {
         clearScheduledPush();
-        if (!resolvedSdk || !currentUser || isFileProtocol()) return false;
+        if (!resolvedSdk || !currentUser || !hasOptedIn || isFileProtocol()) return false;
         if (navigator.onLine === false) {
             setStatus('offline');
             return false;
@@ -590,7 +628,7 @@ window.WorkApp = window.WorkApp || {};
     };
 
     const schedulePush = (opts = {}) => {
-        if (isApplyingRemote || !currentUser || isFileProtocol()) return;
+        if (isApplyingRemote || !currentUser || !hasOptedIn || isFileProtocol()) return;
         dirtyVersion += 1;
         isDirty = true;
 
@@ -616,8 +654,8 @@ window.WorkApp = window.WorkApp || {};
     const syncNow = async (reason = 'manual') => {
         if (isFileProtocol()) return false;
         const sdk = resolvedSdk || await loadSdk();
-        if (!sdk || !currentUser) return false;
-        if (isSyncing) return false;
+        if (!sdk || !currentUser || !hasOptedIn) return false;
+        if (pullInFlightPromise) return pullInFlightPromise;
         if (navigator.onLine === false) {
             setStatus('offline');
             if (reason === 'manual') showFeedback('cloudErrOffline', 'error');
@@ -629,52 +667,72 @@ window.WorkApp = window.WorkApp || {};
         setStatus('syncing');
         if (reason === 'manual') clearFeedback();
 
-        try {
-            const ref = getDocRef(sdk, syncUid);
-            const snap = await sdk.getDoc(ref);
-            if (!currentUser || currentUser.uid !== syncUid) return false;
-            lastPullAt = Date.now();
+        pullInFlightPromise = (async () => {
+            try {
+                const ref = getDocRef(sdk, syncUid);
+                const snap = await sdk.getDoc(ref);
+                if (!currentUser || currentUser.uid !== syncUid || !hasOptedIn) return false;
+                lastPullAt = Date.now();
 
-            const localPayload = buildLocalPayload();
-            if (snap && snap.exists()) {
-                const remoteData = snap.data();
-                const remoteSanitized = sanitizeCloudPayload(remoteData);
-                const merged = mergeCloudState(localPayload, remoteSanitized);
-                applyMergedStateToStore(merged);
+                const localPayload = buildLocalPayload();
+                if (snap && snap.exists()) {
+                    const remoteData = snap.data();
+                    const remoteSanitized = sanitizeCloudPayload(remoteData);
+                    const merged = mergeCloudState(localPayload, remoteSanitized);
+                    applyMergedStateToStore(merged);
 
-                if (canonicalizeForDiff(merged) !== canonicalizeForDiff(remoteSanitized) || isDirty) {
-                    const pushed = await pushPayload(merged, reason === 'manual');
-                    return pushed;
+                    if (canonicalizeForDiff(merged) !== canonicalizeForDiff(remoteSanitized) || isDirty) {
+                        const pushed = await pushPayload(merged, reason === 'manual');
+                        return pushed;
+                    }
+                    isDirty = false;
+                    setStatus('synced');
+                    return true;
                 }
-                isDirty = false;
-                setStatus('synced');
-                return true;
-            }
 
-            // First upload for this account
-            const pushed = await pushPayload(localPayload, reason === 'manual');
-            return pushed;
-        } catch (err) {
-            handleFirestoreError(err, reason === 'manual');
-            return false;
-        } finally {
-            isSyncing = false;
-            refreshUI();
-        }
+                // First upload for this account
+                const pushed = await pushPayload(localPayload, reason === 'manual');
+                return pushed;
+            } catch (err) {
+                if (!currentUser || currentUser.uid !== syncUid || !hasOptedIn) return false;
+                handleFirestoreError(err, reason === 'manual');
+                return false;
+            } finally {
+                isSyncing = false;
+                pullInFlightPromise = null;
+                refreshUI();
+            }
+        })();
+
+        return pullInFlightPromise;
     };
 
     const handleAuthChange = (user) => {
-        currentUser = user || null;
-        if (currentUser) {
+        if (user) {
+            // Same-origin safety (C1): never silently opt in to FocusBoard sync just because
+            // a sibling app on fuyuu1201.github.io signed into the shared Firebase Auth session.
+            if (!hasOptedIn && safeGetItem(SYNC_ENABLED_KEY) !== '1') {
+                currentUser = null;
+                refreshUI();
+                return;
+            }
+            hasOptedIn = true;
+            currentUser = user;
             safeSetItem(SYNC_ENABLED_KEY, '1');
             refreshUI();
-            if (lastPullAt === 0 && !isSyncing) {
+            if (lastPullAt === 0 && !pullInFlightPromise) {
                 syncNow('auth');
             }
         } else {
             clearScheduledPush();
             isDirty = false;
+            lastPullAt = 0;
+            currentUser = null;
             syncStatus = 'idle';
+            if (!isSigningIn) {
+                hasOptedIn = false;
+                safeRemoveItem(SYNC_ENABLED_KEY);
+            }
             refreshUI();
         }
     };
@@ -692,7 +750,7 @@ window.WorkApp = window.WorkApp || {};
             import(`${SDK_BASE}/firebase-auth.js`),
             import(`${SDK_BASE}/firebase-firestore.js`)
         ]).then(([appMod, authMod, fsMod]) => {
-            const app = appMod.initializeApp(FIREBASE_CONFIG);
+            const app = appMod.getApps?.().length ? appMod.getApp() : appMod.initializeApp(FIREBASE_CONFIG);
             const auth = authMod.getAuth(app);
             const db = fsMod.getFirestore(app);
             resolvedSdk = {
@@ -747,7 +805,14 @@ window.WorkApp = window.WorkApp || {};
         const handleResult = async (popupPromise) => {
             try {
                 const cred = await popupPromise;
-                currentUser = cred?.user || currentUser;
+                const signedUser = cred?.user || resolvedSdk?.auth?.currentUser || null;
+                if (!signedUser) {
+                    showFeedback('cloudErrGeneric', 'error');
+                    return false;
+                }
+                // Explicit opt-in: also covers shared-session UIDs where onAuthStateChanged may not re-fire
+                hasOptedIn = true;
+                currentUser = signedUser;
                 safeSetItem(SYNC_ENABLED_KEY, '1');
                 clearFeedback();
                 lastPullAt = 0;
@@ -758,11 +823,14 @@ window.WorkApp = window.WorkApp || {};
                 const info = formatAuthError(err?.code, providerName);
                 showFeedback(info.key, info.kind, info.vars);
                 return false;
+            } finally {
+                isSigningIn = false;
             }
         };
 
         // Pre-warmed path: invoke signInWithPopup synchronously inside user gesture (Safari-safe)
         if (resolvedSdk) {
+            isSigningIn = true;
             return handleResult(startPopupSignIn(resolvedSdk, providerName));
         }
 
@@ -780,7 +848,7 @@ window.WorkApp = window.WorkApp || {};
     const signOut = async () => {
         clearScheduledPush();
 
-        if (isDirty && currentUser && resolvedSdk && navigator.onLine !== false) {
+        if (isDirty && currentUser && hasOptedIn && resolvedSdk && navigator.onLine !== false) {
             try {
                 await pushNow();
             } catch {
@@ -788,6 +856,7 @@ window.WorkApp = window.WorkApp || {};
             }
         }
 
+        hasOptedIn = false;
         isDirty = false;
         lastPullAt = 0;
         safeRemoveItem(SYNC_ENABLED_KEY);
@@ -807,13 +876,16 @@ window.WorkApp = window.WorkApp || {};
     };
 
     const handleStorageSyncFlag = (newValue) => {
-        if (newValue !== '1' && currentUser) {
-            clearScheduledPush();
-            isDirty = false;
-            lastPullAt = 0;
-            currentUser = null;
-            syncStatus = 'idle';
-            refreshUI();
+        if (newValue !== '1') {
+            hasOptedIn = false;
+            if (currentUser) {
+                clearScheduledPush();
+                isDirty = false;
+                lastPullAt = 0;
+                currentUser = null;
+                syncStatus = 'idle';
+                refreshUI();
+            }
         }
     };
 
@@ -834,14 +906,20 @@ window.WorkApp = window.WorkApp || {};
         });
     };
 
+    const flushBeforeHide = () => {
+        if (isFileProtocol() || !currentUser || !hasOptedIn) return;
+        WorkApp.timer?.flushWorkBuffer?.({ cloudThrottleMs: 0 });
+        if (isDirty) {
+            clearScheduledPush();
+            pushNow();
+        }
+    };
+
     // Sync cadence listeners
     document.addEventListener('visibilitychange', () => {
-        if (isFileProtocol() || !currentUser) return;
+        if (isFileProtocol() || !currentUser || !hasOptedIn) return;
         if (document.visibilityState === 'hidden') {
-            if (isDirty) {
-                clearScheduledPush();
-                pushNow();
-            }
+            flushBeforeHide();
         } else if (document.visibilityState === 'visible') {
             if (Date.now() - lastPullAt >= FOCUS_PULL_THROTTLE_MS) {
                 syncNow('focus');
@@ -849,14 +927,17 @@ window.WorkApp = window.WorkApp || {};
         }
     });
 
+    window.addEventListener('pagehide', flushBeforeHide);
+    window.addEventListener('beforeunload', flushBeforeHide);
+
     window.addEventListener('online', () => {
-        if (!currentUser || isFileProtocol()) return;
+        if (!currentUser || !hasOptedIn || isFileProtocol()) return;
         if (isDirty) pushNow();
         else if (syncStatus === 'offline') syncNow('online');
     });
 
     window.addEventListener('offline', () => {
-        if (currentUser) setStatus('offline');
+        if (currentUser && hasOptedIn) setStatus('offline');
     });
 
     bindUI();
@@ -876,6 +957,7 @@ window.WorkApp = window.WorkApp || {};
         sanitizeCloudPayload,
         mergeCloudState,
         estimatePayloadBytes,
+        canonicalizeForDiff,
         inferAlternateProvider,
         formatAuthError,
         buildLocalPayload,
@@ -887,6 +969,7 @@ window.WorkApp = window.WorkApp || {};
         pushNow,
         schedulePush,
         handleStorageSyncFlag,
+        flushBeforeHide,
         refreshUI,
         refreshLanguage: refreshUI
     };
