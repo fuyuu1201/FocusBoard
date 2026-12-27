@@ -31,11 +31,11 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/hero-cork-light.png" alt="FocusBoard in Cork Light mode showing the analog split-flap clock, ambient audio deck, corkboard with sticky notes, and a pinned Polaroid photo" width="100%">
+  <img src="assets/screenshots/hero-cork-dark.png" alt="FocusBoard in Cork Dark mode showing the backlit analog split-flap clock, ambient audio deck, dark corkboard with overlapping sticky notes, Polaroid photos, and a 35mm GIF frame" width="100%">
 </p>
 
 <p align="center">
-  <em>Cork · Light — Oak bezel, procedural cork grain, 3D pushpins, Polaroid photo framing, and mechanical split-flap timer.</em>
+  <em>Cork · Dark — Warm Copal 225–inspired backlit split-flap clock, oak-framed cork pinboard, 3D pushpins, Polaroid prints, and 35mm GIF frames.</em>
 </p>
 
 ---
@@ -53,27 +53,33 @@ Switch seamlessly between **two physical surfaces** (`Cork` / `Architect`) and *
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="assets/screenshots/architect-dark.png" alt="FocusBoard in Architect Dark mode with cutting-mat grid, drafting tape, and warm Copal-style backlit flip clock" width="100%">
+      <img src="assets/screenshots/cork-light.png" alt="FocusBoard in Cork Light mode with sunlit linen sidebar, oak-framed corkboard, overlapping sticky notes, Polaroids, and 35mm GIF film strips" width="100%">
       <br>
-      <strong>Architect · Dark</strong><br>
-      <sub>Cutting-mat grid, angled drafting tape, and a warm Copal 225–inspired backlit split-flap clock.</sub>
+      <strong>Cork · Light</strong><br>
+      <sub>Sunlit linen desk margin, procedural cork grain, 3D pushpins, Polaroids, and 35mm film-strip GIFs.</sub>
     </td>
     <td width="50%" align="center">
       <img src="assets/screenshots/architect-light.png" alt="FocusBoard in Architect Light mode with matte drafting grid and printed millimeter ruler ticks" width="100%">
       <br>
       <strong>Architect · Light</strong><br>
-      <sub>Matte birch &amp; aluminum lip, technical drafting grid, and printed millimeter ruler ticks.</sub>
+      <sub>Matte birch &amp; aluminum lip, technical drafting grid, angled drafting tape, and printed millimeter ruler ticks.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/architect-dark.png" alt="FocusBoard in Architect Dark mode with cutting-mat grid, drafting tape, and warm Copal-style backlit flip clock" width="100%">
+      <br>
+      <strong>Architect · Dark</strong><br>
+      <sub>Dark cutting-mat grid, drafting tape, and warm amber backlit split-flap clock.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/history-modal.png" alt="FocusBoard Work Time History modal showing a color-coded stacked 14-day bar chart by subject, summary metrics, and daily goal progress table" width="100%">
+      <br>
+      <strong>Session History &amp; Subjects</strong><br>
+      <sub>Color-coded stacked 14-day bar chart by subject, unboxed summary strip, and daily goal progress bars.</sub>
     </td>
   </tr>
 </table>
-
-<p align="center">
-  <img src="assets/screenshots/history-modal.png" alt="FocusBoard Work Time History modal showing a 14-day bar chart, summary metrics, and daily goal progress table" width="88%">
-</p>
-
-<p align="center">
-  <em>Session History — Unboxed typography strip, color-coded stacked 14-day bar chart by subject, customizable daily goal, and collapsible manual adjustment.</em>
-</p>
 
 ---
 
