@@ -46,6 +46,8 @@
     btnOpen?.addEventListener('click', () => {
         clearFeedback();
         syncControls();
+        WorkApp.cloudSync?.prewarm?.();
+        WorkApp.cloudSync?.refreshUI?.();
         if (typeof modal.showModal === 'function') {
             modal.showModal();
             modal.querySelector('.modal-card')?.focus({ preventScroll: true });

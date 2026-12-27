@@ -82,7 +82,9 @@
                 x: 42,
                 y: 40,
                 zIndex: 11,
-                tilt: -1.05
+                tilt: -1.05,
+                createdAt: 0,
+                updatedAt: 0
             },
             {
                 id: 'welcome-2',
@@ -93,7 +95,9 @@
                 x: 312,
                 y: 48,
                 zIndex: 12,
-                tilt: 0.9
+                tilt: 0.9,
+                createdAt: 0,
+                updatedAt: 0
             }
         ];
         store.saveNotes();
@@ -116,7 +120,7 @@
         state.topZIndex += 1;
         note.zIndex = state.topZIndex;
         if (el) el.style.zIndex = String(note.zIndex);
-        store.saveNotes();
+        store.saveNotes({ sync: false });
     };
 
     const commitPendingBlobDeletion = () => {
@@ -147,6 +151,8 @@
             syncMediaBoard({ enteringId: payload.item.id });
         } else {
             const insertAt = Math.max(0, Math.min(state.notes.length, payload.index));
+            payload.item.updatedAt = Date.now();
+            store.clearNoteDeletion?.(payload.item.id);
             state.notes.splice(insertAt, 0, payload.item);
             store.saveNotes();
             syncBoard({ enteringId: payload.item.id });
@@ -286,6 +292,7 @@
         if (idx === -1) return;
         const removed = { ...state.notes[idx] };
         state.notes.splice(idx, 1);
+        store.recordNoteDeletion?.(note.id, Date.now(), { sync: false });
         store.saveNotes();
         showUndoToast(removed, idx);
 
@@ -332,6 +339,7 @@
         checkbox.setAttribute('aria-label', t('noteCheckTitle'));
         checkbox.addEventListener('change', () => {
             note.done = checkbox.checked;
+            note.updatedAt = Date.now();
             store.saveNotes();
             el.classList.toggle('is-done', note.done);
             if (chkHideDone.checked && note.done) {
@@ -345,6 +353,7 @@
         prioBtn.title = t('notePrioTitle');
         prioBtn.addEventListener('click', () => {
             note.priority = note.priority === 1 ? 2 : note.priority === 2 ? 3 : 1;
+            note.updatedAt = Date.now();
             store.saveNotes();
             updateNoteElement(el, note);
             if (activePriorityFilter !== 'all' && String(note.priority) !== activePriorityFilter) {
@@ -381,6 +390,7 @@
             dot.setAttribute('aria-label', t('noteColorAria', { color: colorName }));
             dot.addEventListener('click', () => {
                 note.color = c;
+                note.updatedAt = Date.now();
                 el.dataset.color = c;
                 store.saveNotes();
             });
@@ -401,6 +411,7 @@
         textarea.value = note.text || '';
         textarea.addEventListener('input', () => {
             note.text = textarea.value;
+            note.updatedAt = Date.now();
             resizeTextarea(textarea);
             store.saveNotes();
         });
@@ -445,10 +456,12 @@
 
         const endDrag = (e) => {
             if (!dragState || e.pointerId !== dragState.pointerId) return;
+            const moved = note.x !== dragState.origX || note.y !== dragState.origY;
             el.releasePointerCapture?.(e.pointerId);
             dragState = null;
             el.classList.remove('dragging');
             document.body.classList.remove('is-dragging-note');
+            if (moved) note.updatedAt = Date.now();
             store.saveNotes();
         };
 
@@ -954,6 +967,7 @@
         const id = `note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         // Si un filtre de priorité est actif, le nouveau post-it reprend cette priorité pour rester visible
         const priority = activePriorityFilter === 'all' ? 2 : Number(activePriorityFilter);
+        const now = Date.now();
         const newNote = {
             id,
             text: '',
@@ -963,7 +977,9 @@
             x: Math.round(viewport.scrollLeft + 40 + offset),
             y: Math.round(viewport.scrollTop + 40 + offset),
             zIndex: state.topZIndex,
-            tilt: store.computeStableTilt(id)
+            tilt: store.computeStableTilt(id),
+            createdAt: now,
+            updatedAt: now
         };
         state.notes.push(newNote);
         store.saveNotes();
@@ -990,14 +1006,20 @@
         clearTimeout(alignTimerId);
         canvas.classList.add('is-aligning');
 
+        const alignTs = Date.now();
         sorted.forEach((note) => {
             // Choisit la colonne la plus courte pour garder le tableau équilibré
             let targetCol = 0;
             for (let c = 1; c < cols; c++) {
                 if (colHeights[c] < colHeights[targetCol]) targetCol = c;
             }
-            note.x = startX + targetCol * colWidth;
-            note.y = Math.round(colHeights[targetCol]);
+            const nextX = startX + targetCol * colWidth;
+            const nextY = Math.round(colHeights[targetCol]);
+            if (note.x !== nextX || note.y !== nextY) {
+                note.updatedAt = alignTs;
+            }
+            note.x = nextX;
+            note.y = nextY;
             const el = noteElements.get(note.id);
             const h = el ? el.offsetHeight : 140;
             colHeights[targetCol] += h + gapY;

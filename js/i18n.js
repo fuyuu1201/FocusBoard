@@ -138,7 +138,29 @@ window.WorkApp = window.WorkApp || {};
             importErrEmpty: "Aucune donnée exploitable n'a été trouvée dans ce fichier.",
             importErrParse: "Impossible de lire ce fichier JSON. Vérifie qu'il n'est pas corrompu.",
             importErrTooLarge: 'Fichier JSON trop volumineux (30 Mo max).',
-            importErrRead: 'Erreur lors de la lecture du fichier.'
+            importErrRead: 'Erreur lors de la lecture du fichier.',
+            cloudSyncTitle: 'Synchronisation Cloud',
+            cloudSyncSub: 'Optionnelle et privée via ton compte Fuyuu Apps (Google ou GitHub)',
+            cloudFileOnly: 'Version web uniquement — la synchronisation Cloud est désactivée en mode fichier local.',
+            cloudSignInGoogle: 'Continuer avec Google',
+            cloudSignInGithub: 'Continuer avec GitHub',
+            cloudSyncNow: 'Synchroniser',
+            cloudSignOut: 'Se déconnecter',
+            cloudLocalMediaNote: 'Les photos Polaroid, GIFs 35mm et fichiers audio restent stockés localement sur cet appareil.',
+            cloudStatusSynced: 'Synchronisé',
+            cloudStatusSyncing: 'Synchronisation...',
+            cloudStatusOffline: 'Hors ligne',
+            cloudStatusError: 'Erreur',
+            cloudErrAccountExists: 'Cette adresse e-mail est déjà associée à {provider}. Connecte-toi avec {provider} pour accéder à tes données.',
+            cloudErrPopupClosed: 'Connexion annulée avant la fin.',
+            cloudErrPopupBlocked: 'La fenêtre de connexion a été bloquée par le navigateur. Autorise les pop-ups pour ce site puis réessaie.',
+            cloudErrOffline: 'Connexion impossible pour le moment (hors ligne ou réseau filtré). Tes données locales restent actives.',
+            cloudErrPayloadTooLarge: 'Données trop volumineuses pour le Cloud ({size} Ko / max {max} Ko). Supprime d’anciens post-its ou exporte un .json.',
+            cloudErrSdkLoading: 'Module Cloud prêt — clique à nouveau pour te connecter.',
+            cloudErrPermission: 'Accès refusé par Firestore. Reconnecte-toi et réessaie.',
+            cloudErrQuota: 'Quota Cloud quotidien atteint. Tes données restent enregistrées localement.',
+            cloudErrSyncFailed: 'La synchronisation a échoué. Tes données locales restent actives.',
+            cloudErrGeneric: 'Échec de la connexion Cloud. Réessaie plus tard.'
         },
         en: {
             pageTitle: 'FocusBoard — Workspace',
@@ -276,7 +298,29 @@ window.WorkApp = window.WorkApp || {};
             importErrEmpty: 'No usable data was found in this file.',
             importErrParse: 'Could not parse this JSON file. Make sure it is not corrupted.',
             importErrTooLarge: 'JSON file is too large (30 MB max).',
-            importErrRead: 'Error while reading the file.'
+            importErrRead: 'Error while reading the file.',
+            cloudSyncTitle: 'Cloud Sync',
+            cloudSyncSub: 'Optional and private via your Fuyuu Apps account (Google or GitHub)',
+            cloudFileOnly: 'Web version only — Cloud Sync is disabled when opened from a local file.',
+            cloudSignInGoogle: 'Continue with Google',
+            cloudSignInGithub: 'Continue with GitHub',
+            cloudSyncNow: 'Sync now',
+            cloudSignOut: 'Sign out',
+            cloudLocalMediaNote: 'Polaroid photos, 35mm GIFs, and local audio files remain stored locally on this device.',
+            cloudStatusSynced: 'Synced',
+            cloudStatusSyncing: 'Syncing...',
+            cloudStatusOffline: 'Offline',
+            cloudStatusError: 'Error',
+            cloudErrAccountExists: 'This email address is already linked to {provider}. Please sign in with {provider} to access your data.',
+            cloudErrPopupClosed: 'Sign-in was canceled before finishing.',
+            cloudErrPopupBlocked: 'The sign-in popup was blocked by your browser. Allow popups for this site and try again.',
+            cloudErrOffline: 'Unable to reach Cloud Sync right now (offline or blocked network). Local data remains active.',
+            cloudErrPayloadTooLarge: 'Cloud payload exceeds the safety limit ({size} KB / max {max} KB). Delete old notes or export a .json backup.',
+            cloudErrSdkLoading: 'Cloud module is ready — click again to sign in.',
+            cloudErrPermission: 'Firestore denied access. Please sign in again and retry.',
+            cloudErrQuota: 'Daily Cloud quota reached. Your data remains saved locally.',
+            cloudErrSyncFailed: 'Sync failed. Your local data remains active.',
+            cloudErrGeneric: 'Cloud sign-in failed. Please try again later.'
         }
     };
 
@@ -321,6 +365,7 @@ window.WorkApp = window.WorkApp || {};
         WorkApp.whiteboard?.refreshLanguage();
         WorkApp.player?.refreshLanguage();
         WorkApp.history?.refreshLanguage();
+        WorkApp.cloudSync?.refreshLanguage?.();
         WorkApp.settings?.refreshLanguage();
     };
 

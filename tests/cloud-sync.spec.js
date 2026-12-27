@@ -1,0 +1,746 @@
+const path = require('path');
+const { pathToFileURL } = require('url');
+const { test, expect } = require('@playwright/test');
+const { attachStrictMonitors } = require('./helpers');
+
+const FIREBASE_ORIGIN_RE = /gstatic\.com\/firebasejs|apis\.google\.com|firestore\.googleapis\.com|identitytoolkit\.googleapis\.com|securetoken\.googleapis\.com|firebaseapp\.com/i;
+
+function buildFirebaseMockRoutes(options = {}) {
+    const initialRemoteDoc = options.initialRemoteDoc ?? null;
+    const stateRef = {
+        authListeners: [],
+        writes: [],
+        reads: 0,
+        signInCalls: [],
+        signOutCalls: 0,
+        fetchSignInMethodsCalls: 0,
+        nextSignInError: null
+    };
+
+    const appStub = `
+        export function initializeApp(config) {
+            window.__fbMock.config = config;
+            return { name: '[DEFAULT]', options: config };
+        }
+    `;
+
+    const authStub = `
+        export class GoogleAuthProvider {
+            constructor() { this.providerId = 'google.com'; }
+        }
+        export class GithubAuthProvider {
+            constructor() { this.providerId = 'github.com'; }
+        }
+        export function getAuth(app) {
+            return { app, currentUser: window.__fbMock.currentUser || null };
+        }
+        export function onAuthStateChanged(auth, cb) {
+            window.__fbMock.authListeners.push(cb);
+            Promise.resolve().then(() => cb(window.__fbMock.currentUser || null));
+            return () => {
+                const idx = window.__fbMock.authListeners.indexOf(cb);
+                if (idx !== -1) window.__fbMock.authListeners.splice(idx, 1);
+            };
+        }
+        export function fetchSignInMethodsForEmail() {
+            window.__fbMock.fetchSignInMethodsCalls += 1;
+            return Promise.resolve([]);
+        }
+        export function signInWithPopup(auth, provider) {
+            window.__fbMock.signInCalls.push(provider.providerId);
+            if (window.__fbMock.nextSignInError) {
+                const err = new Error('Auth error');
+                err.code = window.__fbMock.nextSignInError;
+                window.__fbMock.nextSignInError = null;
+                return Promise.reject(err);
+            }
+            const user = {
+                uid: 'uid-test-123',
+                email: 'student@example.com',
+                displayName: 'Test Student',
+                providerData: [{ providerId: provider.providerId }]
+            };
+            window.__fbMock.currentUser = user;
+            auth.currentUser = user;
+            window.__fbMock.authListeners.forEach((cb) => cb(user));
+            return Promise.resolve({ user });
+        }
+        export function signOut(auth) {
+            window.__fbMock.signOutCalls += 1;
+            window.__fbMock.currentUser = null;
+            auth.currentUser = null;
+            window.__fbMock.authListeners.forEach((cb) => cb(null));
+            return Promise.resolve();
+        }
+    `;
+
+    const firestoreStub = `
+        export function getFirestore(app) {
+            return { app };
+        }
+        export function doc(db, ...segments) {
+            return { path: segments.join('/') };
+        }
+        export function getDoc(ref) {
+            window.__fbMock.reads += 1;
+            window.__fbMock.lastReadPath = ref.path;
+            if (window.__fbMock.nextGetDocError) {
+                const err = new Error('Firestore read error');
+                err.code = window.__fbMock.nextGetDocError;
+                window.__fbMock.nextGetDocError = null;
+                return Promise.reject(err);
+            }
+            if (window.__fbMock.holdGetDoc) {
+                return new Promise((resolve) => {
+                    window.__fbMock.releaseGetDoc = () => {
+                        const data = window.__fbMock.remoteDoc;
+                        resolve({
+                            exists: () => Boolean(data),
+                            data: () => data
+                        });
+                    };
+                });
+            }
+            const data = window.__fbMock.remoteDoc;
+            return Promise.resolve({
+                exists: () => Boolean(data),
+                data: () => data
+            });
+        }
+        export function setDoc(ref, data) {
+            if (window.__fbMock.nextSetDocError) {
+                const err = new Error('Firestore write error');
+                err.code = window.__fbMock.nextSetDocError;
+                window.__fbMock.nextSetDocError = null;
+                return Promise.reject(err);
+            }
+            window.__fbMock.writes.push({ path: ref.path, data: JSON.parse(JSON.stringify(data)) });
+            window.__fbMock.remoteDoc = JSON.parse(JSON.stringify(data));
+            return Promise.resolve();
+        }
+    `;
+
+    async function install(page) {
+        await page.addInitScript((doc) => {
+            window.__fbMock = {
+                config: null,
+                currentUser: null,
+                authListeners: [],
+                remoteDoc: doc,
+                reads: 0,
+                lastReadPath: null,
+                writes: [],
+                signInCalls: [],
+                signOutCalls: 0,
+                fetchSignInMethodsCalls: 0,
+                nextSignInError: null,
+                nextGetDocError: null,
+                nextSetDocError: null,
+                holdGetDoc: false,
+                releaseGetDoc: null
+            };
+        }, initialRemoteDoc);
+
+        await page.route('https://www.gstatic.com/firebasejs/13.5.1/*', async (route) => {
+            const url = route.request().url();
+            let body = '';
+            if (url.endsWith('/firebase-app.js')) body = appStub;
+            else if (url.endsWith('/firebase-auth.js')) body = authStub;
+            else if (url.endsWith('/firebase-firestore.js')) body = firestoreStub;
+            else {
+                await route.abort();
+                return;
+            }
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/javascript; charset=utf-8',
+                headers: { 'access-control-allow-origin': '*' },
+                body
+            });
+        });
+    }
+
+    return { install, stateRef };
+}
+
+test.describe('Cloud Sync', () => {
+    test('makes ZERO Firebase/gstatic/apis.google requests on anonymous boot', async ({ page }) => {
+        const mon = attachStrictMonitors(page);
+        const cloudRequests = [];
+        page.on('request', (req) => {
+            if (FIREBASE_ORIGIN_RE.test(req.url())) {
+                cloudRequests.push(req.url());
+            }
+        });
+
+        await page.goto('/');
+        await page.locator('#btn-add-note').click();
+        await page.locator('.post-it').last().locator('textarea').fill('Offline anonymous note');
+        await page.waitForTimeout(300);
+
+        expect(cloudRequests).toEqual([]);
+
+        const health = await mon.assertClean();
+        expect(health.pageErrors).toEqual([]);
+        expect(health.cspViolations).toEqual([]);
+    });
+
+    test('file:// protocol disables Cloud Sync with localized FR/EN notice and boots cleanly', async ({ page }) => {
+        const pageErrors = [];
+        const cloudRequests = [];
+        page.on('pageerror', (err) => pageErrors.push(err.message));
+        page.on('request', (req) => {
+            if (FIREBASE_ORIGIN_RE.test(req.url())) {
+                cloudRequests.push(req.url());
+            }
+        });
+
+        const fileUrl = pathToFileURL(path.resolve(__dirname, '..', 'index.html')).href;
+        await page.goto(fileUrl);
+
+        // Classic scripts still boot cleanly over file://
+        await expect(page.locator('.post-it')).toHaveCount(2);
+        await expect(page.locator('#btn-open-settings')).toBeVisible();
+
+        await page.locator('#btn-open-settings').click();
+        await expect(page.locator('#cloud-file-notice')).toBeVisible();
+        await expect(page.locator('#cloud-file-notice')).toContainText('Version web uniquement');
+        await expect(page.locator('#cloud-signed-out')).toBeHidden();
+        await expect(page.locator('#cloud-signed-in')).toBeHidden();
+
+        // Switch to EN
+        await page.locator('[data-lang-choice="en"]').click();
+        await expect(page.locator('#cloud-file-notice')).toContainText('Web version only');
+
+        expect(cloudRequests).toEqual([]);
+        expect(pageErrors).toEqual([]);
+    });
+
+    test('renders Cloud Sync Settings UI in FR & EN across all 4 theme/mode states', async ({ page }) => {
+        const mon = attachStrictMonitors(page);
+        const mock = buildFirebaseMockRoutes();
+        await mock.install(page);
+
+        await page.goto('/');
+        await page.locator('#btn-open-settings').click();
+
+        const section = page.locator('#cloud-sync-section');
+        await expect(section).toBeVisible();
+        await expect(page.locator('#btn-cloud-google')).toContainText('Continuer avec Google');
+        await expect(page.locator('#btn-cloud-github')).toContainText('Continuer avec GitHub');
+        await expect(page.locator('#cloud-local-note')).toContainText('Polaroid');
+
+        // Cycle FR -> EN
+        await page.locator('[data-lang-choice="en"]').click();
+        await expect(page.locator('#btn-cloud-google')).toContainText('Continue with Google');
+        await expect(page.locator('#btn-cloud-github')).toContainText('Continue with GitHub');
+        await expect(page.locator('#cloud-local-note')).toContainText('remain stored locally');
+
+        // Close & cycle all 4 theme/mode combos, re-checking visibility & no errors
+        await page.keyboard.press('Escape');
+        for (const theme of ['cork', 'architect']) {
+            await page.locator(`[data-theme-choice="${theme}"]`).click();
+            for (let i = 0; i < 2; i++) {
+                await page.locator('#btn-open-settings').click();
+                await expect(section).toBeVisible();
+                await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+                await page.keyboard.press('Escape');
+                await page.locator('#btn-theme-toggle').click();
+            }
+        }
+
+        const health = await mon.assertClean();
+        expect(health.pageErrors).toEqual([]);
+        expect(health.cspViolations).toEqual([]);
+    });
+
+    test('sanitizes prototype pollution, merges history/notes/prefs, enforces tombstones & 800 KB guard', async ({ page }) => {
+        const mon = attachStrictMonitors(page);
+        await page.goto('/');
+
+        const results = await page.evaluate(() => {
+            const cs = window.WorkApp.cloudSync;
+            const now = 1_800_000_000_000;
+            const dayMs = 24 * 60 * 60 * 1000;
+
+            // 1. Prototype pollution & XSS sanitization
+            const hostileRaw = JSON.parse(`{
+                "__proto__": { "polluted": true },
+                "notes": [
+                    { "id": "__proto__", "text": "bad", "updatedAt": 100 },
+                    { "id": "n1", "text": "<img src=x onerror=alert(1)>", "priority": 99, "color": "laser", "updatedAt": ${now - 1000} }
+                ],
+                "tombstones": {
+                    "__proto__": ${now},
+                    "constructor": ${now},
+                    "deleted-recent": ${now - 5000},
+                    "deleted-old": ${now - 31 * dayMs}
+                },
+                "history": {
+                    "__proto__": 999,
+                    "2026-12-20": 1800,
+                    "bad-date": 500
+                },
+                "preferences": {
+                    "__proto__": { "evil": true },
+                    "updatedAt": ${now},
+                    "theme": "invalid",
+                    "mode": "dark",
+                    "lang": "en",
+                    "dailyGoalHours": 999
+                }
+            }`);
+
+            const sanitized = cs.sanitizeCloudPayload(hostileRaw, now);
+
+            // 2. Merge: history max, notes by updatedAt, tombstones, 30-day pruning, welcome-note drop, prefs winner
+            const localState = {
+                notes: [
+                    { id: 'welcome-1', text: 'Welcome', updatedAt: 0 },
+                    { id: 'keep-local', text: 'Local newer', updatedAt: now - 100 },
+                    { id: 'resurrect-me', text: 'Recreated after delete', updatedAt: now - 200 },
+                    { id: 'should-die', text: 'Stale note', updatedAt: now - 5000 }
+                ],
+                tombstones: {
+                    'resurrect-me': now - 4000
+                },
+                history: {
+                    '2026-12-20': 1200,
+                    '2026-12-21': 900
+                },
+                subjects: [{ id: 's-math', name: 'Math', color: '#3E6B52' }],
+                historyBySubject: { '2026-12-20': { 's-math': 1200 } },
+                preferences: {
+                    updatedAt: 0,
+                    dailyGoalHours: 4,
+                    theme: 'cork',
+                    mode: 'light',
+                    lang: 'fr',
+                    activeSubjectId: '',
+                    timer: { mode: 'timer', presetMinutes: 25, countWork: true }
+                }
+            };
+
+            const remoteState = {
+                notes: [
+                    { id: 'keep-local', text: 'Remote older', updatedAt: now - 1000 },
+                    { id: 'from-mac', text: 'Mac note', updatedAt: now - 500 },
+                    { id: 'should-die', text: 'Also stale', updatedAt: now - 6000 }
+                ],
+                tombstones: {
+                    'should-die': now - 1000,
+                    'expired-tombstone': now - 35 * dayMs
+                },
+                history: {
+                    '2026-12-20': 3600,
+                    '2026-12-22': 1500
+                },
+                subjects: [{ id: 's-phys', name: 'Physics', color: '#4F6D8A' }],
+                historyBySubject: { '2026-12-20': { 's-phys': 1800 } },
+                preferences: {
+                    updatedAt: now - 100,
+                    dailyGoalHours: 6,
+                    theme: 'architect',
+                    mode: 'dark',
+                    lang: 'en',
+                    activeSubjectId: 's-phys',
+                    timer: { mode: 'stopwatch', presetMinutes: 45, countWork: true }
+                }
+            };
+
+            const merged = cs.mergeCloudState(localState, remoteState, now);
+
+            // Fresh-device welcome note drop
+            const freshDevice = {
+                notes: [{ id: 'welcome-1', text: 'Default', updatedAt: 0 }, { id: 'welcome-2', text: 'Default 2', updatedAt: 0 }],
+                tombstones: {},
+                history: {},
+                preferences: { updatedAt: 0 }
+            };
+            const mergedFresh = cs.mergeCloudState(freshDevice, remoteState, now);
+
+            // 3. 800 KB payload guard check
+            const hugeText = 'x'.repeat(2000);
+            const oversizedNotes = Array.from({ length: 450 }, (_, i) => ({
+                id: `big-${i}`,
+                text: hugeText,
+                updatedAt: now
+            }));
+            const oversizedBytes = cs.estimatePayloadBytes({ notes: oversizedNotes });
+
+            // 4. Provider inference & error formatting
+            const errGoogleFromGithub = cs.formatAuthError('auth/account-exists-with-different-credential', 'github');
+            const errGithubFromGoogle = cs.formatAuthError('auth/account-exists-with-different-credential', 'google');
+            const errClosed = cs.formatAuthError('auth/popup-closed-by-user', 'google');
+            const errBlocked = cs.formatAuthError('auth/popup-blocked', 'google');
+
+            return {
+                polluted: ({}).polluted,
+                sanitized,
+                merged,
+                mergedFreshNoteIds: mergedFresh.notes.map((n) => n.id),
+                oversizedBytes,
+                maxBytes: cs.MAX_CLOUD_PAYLOAD_BYTES,
+                altFromGithub: cs.inferAlternateProvider('github'),
+                altFromGoogle: cs.inferAlternateProvider('google'),
+                errGoogleFromGithub,
+                errGithubFromGoogle,
+                errClosed,
+                errBlocked
+            };
+        });
+
+        expect(results.polluted).toBeUndefined();
+        expect(results.sanitized.notes.map((n) => n.id)).toEqual(['n1']);
+        expect(results.sanitized.notes[0].priority).toBe(2);
+        expect(results.sanitized.notes[0].color).toBe('yellow');
+        expect(results.sanitized.tombstones).toHaveProperty('deleted-recent');
+        expect(results.sanitized.tombstones).not.toHaveProperty('deleted-old');
+        expect(Object.keys(results.sanitized.history)).toEqual(['2026-12-20']);
+        expect(results.sanitized.preferences.theme).toBe('cork');
+        expect(results.sanitized.preferences.dailyGoalHours).toBe(24);
+
+        const mergedIds = results.merged.notes.map((n) => n.id);
+        expect(mergedIds).toContain('keep-local');
+        expect(mergedIds).toContain('from-mac');
+        expect(mergedIds).toContain('resurrect-me');
+        expect(mergedIds).not.toContain('should-die');
+        expect(results.merged.notes.find((n) => n.id === 'keep-local').text).toBe('Local newer');
+        expect(results.merged.tombstones).toHaveProperty('should-die');
+        expect(results.merged.tombstones).not.toHaveProperty('resurrect-me');
+        expect(results.merged.tombstones).not.toHaveProperty('expired-tombstone');
+
+        expect(results.merged.history['2026-12-20']).toBe(3600);
+        expect(results.merged.history['2026-12-21']).toBe(900);
+        expect(results.merged.history['2026-12-22']).toBe(1500);
+        expect(results.merged.subjects.map((s) => s.id)).toEqual(['s-math', 's-phys']);
+        expect(results.merged.preferences.theme).toBe('architect');
+        expect(results.merged.preferences.mode).toBe('dark');
+        expect(results.merged.preferences.lang).toBe('en');
+        expect(results.merged.preferences.timer.mode).toBe('stopwatch');
+        expect(results.merged.preferences.activeSubjectId).toBe('s-phys');
+
+        // Fresh device drops unedited welcome notes when pulling real remote notes
+        expect(results.mergedFreshNoteIds).not.toContain('welcome-1');
+        expect(results.mergedFreshNoteIds).not.toContain('welcome-2');
+        expect(results.mergedFreshNoteIds).toContain('from-mac');
+
+        expect(results.oversizedBytes).toBeGreaterThan(results.maxBytes);
+
+        expect(results.altFromGithub).toBe('google');
+        expect(results.altFromGoogle).toBe('github');
+        expect(results.errGoogleFromGithub).toEqual({
+            key: 'cloudErrAccountExists',
+            vars: { provider: 'Google' },
+            kind: 'error'
+        });
+        expect(results.errGithubFromGoogle).toEqual({
+            key: 'cloudErrAccountExists',
+            vars: { provider: 'GitHub' },
+            kind: 'error'
+        });
+        expect(results.errClosed.key).toBe('cloudErrPopupClosed');
+        expect(results.errBlocked.key).toBe('cloudErrPopupBlocked');
+
+        const health = await mon.assertClean();
+        expect(health.pageErrors).toEqual([]);
+        expect(health.cspViolations).toEqual([]);
+    });
+
+    test('mocked Firebase sign-in merges remote data, debounces writes, guards >800 KB, handles provider mismatch, and preserves local data on sign-out', async ({ page }) => {
+        const mon = attachStrictMonitors(page);
+        const now = Date.now();
+        const today = new Date();
+        const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+        const mock = buildFirebaseMockRoutes({
+            initialRemoteDoc: {
+                schemaVersion: 1,
+                updatedAt: now - 1000,
+                notes: [
+                    {
+                        id: 'mac-note-1',
+                        text: 'Synced from Mac',
+                        done: false,
+                        color: 'green',
+                        priority: 1,
+                        x: 60,
+                        y: 60,
+                        zIndex: 20,
+                        tilt: -0.5,
+                        createdAt: now - 5000,
+                        updatedAt: now - 1000
+                    }
+                ],
+                tombstones: {},
+                history: { [todayKey]: 5400 },
+                subjects: [],
+                historyBySubject: {},
+                preferences: {
+                    updatedAt: now - 1000,
+                    dailyGoalHours: 5,
+                    theme: 'architect',
+                    mode: 'dark',
+                    lang: 'en',
+                    activeSubjectId: '',
+                    timer: { mode: 'timer', presetMinutes: 45, countWork: true }
+                }
+            }
+        });
+        await mock.install(page);
+
+        await page.goto('/');
+
+        // Opening Settings pre-warms Firebase SDK
+        await page.locator('#btn-open-settings').click();
+        await expect.poll(() => page.evaluate(() => window.__fbMock.config?.projectId)).toBe('fuyuu-study-sync');
+
+        // Trigger account-exists-with-different-credential on GitHub -> must infer Google without fetchSignInMethodsForEmail
+        await page.evaluate(() => {
+            window.__fbMock.nextSignInError = 'auth/account-exists-with-different-credential';
+        });
+        await page.locator('#btn-cloud-github').click();
+        await expect(page.locator('#cloud-feedback')).toBeVisible();
+        await expect(page.locator('#cloud-feedback')).toContainText('Google');
+        const methodsCalls = await page.evaluate(() => window.__fbMock.fetchSignInMethodsCalls);
+        expect(methodsCalls).toBe(0);
+
+        // Sign in with Google -> merges remote Mac doc into local state
+        await page.locator('#btn-cloud-google').click();
+        await expect(page.locator('#cloud-signed-in')).toBeVisible();
+        await expect(page.locator('#cloud-user-email')).toHaveText('student@example.com');
+        await expect(page.locator('#cloud-provider-badge')).toHaveText('Google');
+        await expect(page.locator('#cloud-status-text')).toHaveText('Synced');
+
+        await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+        await expect(page.locator('html')).toHaveAttribute('data-theme', 'architect');
+        await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark');
+        await expect(page.locator('#header-today-total')).toHaveText('1h 30m');
+
+        const readPath = await page.evaluate(() => window.__fbMock.lastReadPath);
+        expect(readPath).toBe('users/uid-test-123/apps/focusboard');
+
+        await page.keyboard.press('Escape');
+        await expect(page.locator('.post-it')).toHaveCount(1);
+        await expect(page.locator('.post-it textarea').first()).toHaveValue('Synced from Mac');
+
+        // Edit note -> triggers debounced setDoc (2.5s)
+        const writesBefore = await page.evaluate(() => window.__fbMock.writes.length);
+        await page.locator('.post-it textarea').first().fill('Edited on iPad');
+        await expect.poll(() => page.evaluate(() => window.__fbMock.writes.length), { timeout: 6000 }).toBeGreaterThan(writesBefore);
+        const lastWrite = await page.evaluate(() => window.__fbMock.writes.at(-1));
+        expect(lastWrite.path).toBe('users/uid-test-123/apps/focusboard');
+        expect(lastWrite.data.notes[0].text).toBe('Edited on iPad');
+
+        // Oversized (> 800 KB) payload guard blocks write without crashing
+        await page.evaluate(async () => {
+            const bigText = 'A'.repeat(3900);
+            window.WorkApp.store.state.notes = Array.from({ length: 230 }, (_, i) => ({
+                id: `huge-${i}`,
+                text: bigText,
+                done: false,
+                color: 'yellow',
+                priority: 2,
+                x: 40,
+                y: 40,
+                zIndex: 10,
+                tilt: 0,
+                createdAt: Date.now(),
+                updatedAt: Date.now()
+            }));
+            await window.WorkApp.cloudSync.pushNow();
+        });
+        await page.locator('#btn-open-settings').click();
+        await expect(page.locator('#cloud-status-badge')).toHaveClass(/is-error/);
+        await expect(page.locator('#cloud-feedback')).toContainText('800 KB');
+
+        // Sign out clears sync flag and NEVER deletes local data
+        await page.locator('#btn-cloud-signout').click();
+        await expect(page.locator('#cloud-signed-out')).toBeVisible();
+        const postSignOut = await page.evaluate(() => ({
+            syncFlag: localStorage.getItem('focusboard_cloud_sync_enabled_v1'),
+            noteCount: window.WorkApp.store.state.notes.length,
+            todaySeconds: window.WorkApp.store.state.history[Object.keys(window.WorkApp.store.state.history)[0]]
+        }));
+        expect(postSignOut.syncFlag).toBeNull();
+        expect(postSignOut.noteCount).toBe(230);
+        expect(postSignOut.todaySeconds).toBe(5400);
+
+        const health = await mon.assertClean();
+        expect(health.pageErrors).toEqual([]);
+        expect(health.cspViolations).toEqual([]);
+    });
+
+    test('UTF-8 byte sizing and subject tombstone deletion propagation', async ({ page }) => {
+        const mon = attachStrictMonitors(page);
+        await page.goto('/');
+
+        const res = await page.evaluate(() => {
+            const cs = window.WorkApp.cloudSync;
+            const now = 1_800_000_000_000;
+            const utf8Sample = { notes: [{ text: 'Révision prépa PCSI — 🎯📚🔥 éàêçù' }] };
+            const utf8Bytes = cs.estimatePayloadBytes(utf8Sample);
+            const jsLen = JSON.stringify(utf8Sample).length;
+
+            const merged = cs.mergeCloudState(
+                {
+                    subjects: [{ id: 'keep-s', name: 'Math', color: '#3E6B52' }],
+                    subjectTombstones: { 'del-s': now - 1000 }
+                },
+                {
+                    subjects: [
+                        { id: 'keep-s', name: 'Math', color: '#3E6B52' },
+                        { id: 'del-s', name: 'Old Physics', color: '#4F6D8A' }
+                    ],
+                    subjectTombstones: {}
+                },
+                now
+            );
+
+            return {
+                utf8Bytes,
+                jsLen,
+                subjectIds: merged.subjects.map((s) => s.id),
+                subjectTombstones: merged.subjectTombstones
+            };
+        });
+
+        expect(res.utf8Bytes).toBeGreaterThan(res.jsLen);
+        expect(res.subjectIds).toEqual(['keep-s']);
+        expect(res.subjectTombstones).toHaveProperty('del-s');
+
+        const health = await mon.assertClean();
+        expect(health.pageErrors).toEqual([]);
+        expect(health.cspViolations).toEqual([]);
+    });
+
+    test('throttles timer ticks, handles Firestore quota/permission errors, offline SDK abort, and sign-out race', async ({ page }) => {
+        const mon = attachStrictMonitors(page);
+        const now = Date.now();
+        const mock = buildFirebaseMockRoutes({
+            initialRemoteDoc: {
+                schemaVersion: 1,
+                updatedAt: now - 1000,
+                notes: [
+                    {
+                        id: 'remote-race-note',
+                        text: 'Remote note',
+                        done: false,
+                        color: 'yellow',
+                        priority: 2,
+                        x: 40,
+                        y: 40,
+                        zIndex: 10,
+                        tilt: 0,
+                        createdAt: now - 5000,
+                        updatedAt: now - 1000
+                    }
+                ],
+                tombstones: {},
+                history: {},
+                subjects: [],
+                subjectTombstones: {},
+                historyBySubject: {},
+                preferences: {
+                    updatedAt: now - 1000,
+                    dailyGoalHours: 4,
+                    theme: 'cork',
+                    mode: 'light',
+                    lang: 'en',
+                    activeSubjectId: '',
+                    timer: { mode: 'timer', presetMinutes: 25, countWork: true }
+                }
+            }
+        });
+        await mock.install(page);
+
+        await page.goto('/');
+        await page.locator('#btn-open-settings').click();
+        await expect.poll(() => page.evaluate(() => window.__fbMock.config?.projectId)).toBe('fuyuu-study-sync');
+        await page.locator('#btn-cloud-google').click();
+        await expect(page.locator('#cloud-status-text')).toHaveText('Synced');
+
+        // 1. Timer ticks (default 2-min throttle) must NOT fire a setDoc after 3s
+        const writesAfterSignIn = await page.evaluate(() => window.__fbMock.writes.length);
+        await page.evaluate(() => {
+            window.WorkApp.store.addWorkSeconds(10);
+            window.WorkApp.store.addWorkSeconds(10);
+        });
+        await page.waitForTimeout(3000);
+        const writesAfterTick = await page.evaluate(() => window.__fbMock.writes.length);
+        expect(writesAfterTick).toBe(writesAfterSignIn);
+
+        // 2. visibilitychange (hidden) flushes pending dirty timer write immediately
+        await page.evaluate(() => {
+            Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+            document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await expect.poll(() => page.evaluate(() => window.__fbMock.writes.length), { timeout: 3000 }).toBe(writesAfterSignIn + 1);
+        await page.evaluate(() => {
+            Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+        });
+
+        // 3. Firestore resource-exhausted error shows inline feedback without getting stuck
+        await page.evaluate(() => {
+            window.__fbMock.nextGetDocError = 'resource-exhausted';
+        });
+        await page.locator('#btn-cloud-sync-now').click();
+        await expect(page.locator('#cloud-status-badge')).toHaveClass(/is-error/);
+        await expect(page.locator('#cloud-feedback')).toContainText('quota');
+
+        // 4. Firestore permission-denied error shows inline feedback
+        await page.evaluate(() => {
+            window.__fbMock.nextGetDocError = 'permission-denied';
+        });
+        await page.locator('#btn-cloud-sync-now').click();
+        await expect(page.locator('#cloud-status-badge')).toHaveClass(/is-error/);
+        await expect(page.locator('#cloud-feedback')).toContainText('Firestore');
+
+        // 5. In-flight getDoc + sign-out race: signing out mid-pull must NOT apply stale remote data
+        await page.evaluate(() => {
+            window.__fbMock.remoteDoc = {
+                ...window.__fbMock.remoteDoc,
+                notes: [
+                    {
+                        id: 'stale-ghost',
+                        text: 'Should never appear after sign-out',
+                        done: false,
+                        color: 'rose',
+                        priority: 1,
+                        x: 50,
+                        y: 50,
+                        zIndex: 10,
+                        tilt: 0,
+                        createdAt: Date.now(),
+                        updatedAt: Date.now()
+                    }
+                ]
+            };
+            window.__fbMock.holdGetDoc = true;
+            window.WorkApp.cloudSync.syncNow('manual');
+        });
+        await page.waitForTimeout(100);
+        await page.locator('#btn-cloud-signout').click();
+        await expect(page.locator('#cloud-signed-out')).toBeVisible();
+        await page.evaluate(() => {
+            window.__fbMock.holdGetDoc = false;
+            window.__fbMock.releaseGetDoc?.();
+        });
+        await page.waitForTimeout(200);
+        const noteIdsAfterRace = await page.evaluate(() => window.WorkApp.store.state.notes.map((n) => n.id));
+        expect(noteIdsAfterRace).not.toContain('stale-ghost');
+
+        // 6. Ad-blocker/offline SDK abort degrades cleanly without crashing
+        await page.route('https://www.gstatic.com/firebasejs/13.5.1/*', (route) => route.abort());
+        const freshPage = await page.context().newPage();
+        await freshPage.route('https://www.gstatic.com/firebasejs/13.5.1/*', (route) => route.abort());
+        await freshPage.goto('/');
+        await freshPage.locator('#btn-open-settings').click();
+        await expect.poll(() => freshPage.evaluate(() => window.WorkApp.cloudSync.loadSdk())).toBeNull();
+        await freshPage.close();
+
+        const health = await mon.assertClean();
+        expect(health.pageErrors).toEqual([]);
+        expect(health.cspViolations).toEqual([]);
+    });
+});

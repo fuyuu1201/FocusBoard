@@ -42,7 +42,7 @@
 
 ## Why FocusBoard?
 
-Most study timers feel like sterile SaaS dashboards. **FocusBoard** is designed like a physical desk you open in a browser tab — warm materials, calm typography, zero accounts, zero tracking, and zero build tooling. Everything lives locally in `localStorage` and `IndexedDB`, with one-click `.json` export and restore.
+Most study timers feel like sterile SaaS dashboards. **FocusBoard** is designed like a physical desk you open in a browser tab — warm materials, calm typography, zero tracking, and zero build tooling. Everything lives locally in `localStorage` and `IndexedDB`, with one-click `.json` export and restore — plus **optional, privacy-first Cloud Sync** if you want to share your board across devices.
 
 ---
 
@@ -94,7 +94,8 @@ Switch seamlessly between **two physical surfaces** (`Cork` / `Architect`) and *
 | **Photos & 35mm GIFs** | Drop, pick, or paste images straight onto the board. Static photos frame as **Polaroids** (with handwritten captions & proportional resize); animated GIFs frame as **35mm film strips** with `<canvas>` Pause/Play freezing. |
 | **Ambient Audio Deck** | Local file picker & drag-and-drop audio (`MP3`, `WAV`, `M4A`, `OGG`, `WebM`), seek/loop/volume controls, plus optional static playlist support via `audio/playlist.js`. |
 | **History, i18n & Backup** | Stacked 14-day bar chart & daily goal progress bars color-coded by subject, customizable daily goal (`0.5h–24h`), instant `FR` / `EN` switching, and full `.json` backup/restore (including subjects & `IndexedDB` blobs). |
-| **Local-First & Hardened** | Zero backend, zero telemetry, strict Content Security Policy, zero `innerHTML` sinks, 12-byte magic-header upload verification, and prototype-pollution-safe JSON imports. |
+| **Optional Cloud Sync** | Cross-device sync via **Google** or **GitHub** (shared **Fuyuu Apps** account), zero analytics, lazy-loaded SDK (zero network requests when disabled), safe conflict merging with 30-day deletion tombstones. |
+| **Local-First & Hardened** | Zero telemetry, strict Content Security Policy, zero `innerHTML` sinks, 12-byte magic-header upload verification, and prototype-pollution-safe JSON imports. |
 
 ---
 
@@ -111,6 +112,18 @@ python3 -m http.server 8000
 Then open **[http://127.0.0.1:8000/](http://127.0.0.1:8000/)**.
 
 > **Tip:** You can also deploy the repository directly to GitHub Pages, Netlify, or any static host — `.nojekyll` is already included.
+
+---
+
+## Cloud Sync (Optional)
+
+Cloud Sync is **100% opt-in** and disabled by default — anonymous/offline users make **zero** requests to Firebase or Google servers. When enabled from **Settings**:
+
+- **Sign in** with **Google** or **GitHub** using your shared **Fuyuu Apps** account (`fuyuu-study-sync`, Google Analytics disabled).
+- **What syncs:** sticky notes (with 30-day deletion tombstones), daily study history & daily goal, custom subjects & per-subject history, theme/mode/language, and timer preferences.
+- **What stays local:** heavy binary media stored in `IndexedDB` — Polaroid photos, 35mm GIFs, and local audio files — never leave your device.
+- **Offline & sign-out safe:** FocusBoard works offline or behind school/ad-blocker filters and silently falls back to local storage. Signing out **never** deletes local data.
+- **Web version only:** Cloud Sync is automatically disabled when opening `index.html` directly over `file://`.
 
 ---
 

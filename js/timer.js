@@ -98,16 +98,22 @@
         }, 270);
     };
 
-    let mode = 'timer'; // 'timer' | 'stopwatch'
+    const initialPrefs = store.state.timerPrefs || { mode: 'timer', presetMinutes: 25, countWork: true };
+    let mode = initialPrefs.mode === 'stopwatch' ? 'stopwatch' : 'timer'; // 'timer' | 'stopwatch'
     let isRunning = false;
     let isBreakSession = false;
     let intervalId = null;
     let statusKey = ''; // '' | 'statusPaused' | 'statusDone'
     let btnStartKey = 'start'; // 'start' | 'pause' | 'resume'
 
-    let initialSeconds = 25 * 60;
-    let remainingSeconds = 25 * 60;
+    let presetMinutes = Number.isFinite(initialPrefs.presetMinutes) ? initialPrefs.presetMinutes : 25;
+    let initialSeconds = presetMinutes * 60;
+    let remainingSeconds = initialSeconds;
     let elapsedSeconds = 0;
+
+    if (chkCountWork) {
+        chkCountWork.checked = typeof initialPrefs.countWork === 'boolean' ? initialPrefs.countWork : true;
+    }
 
     let lastTickTimestamp = null;
     let unrecordedWorkBuffer = 0;
@@ -202,11 +208,11 @@
         breakOfferEl?.classList.add('hidden');
     };
 
-    const flushWorkBuffer = () => {
+    const flushWorkBuffer = (opts = {}) => {
         if (unrecordedWorkBuffer >= 1) {
             const wholeSeconds = Math.floor(unrecordedWorkBuffer);
             unrecordedWorkBuffer -= wholeSeconds;
-            store.addWorkSeconds(wholeSeconds);
+            store.addWorkSeconds(wholeSeconds, undefined, undefined, opts);
         }
     };
 
@@ -243,7 +249,7 @@
         clearInterval(intervalId);
         intervalId = null;
         lastTickTimestamp = null;
-        flushWorkBuffer();
+        flushWorkBuffer({ cloudThrottleMs: 0 });
         setStartButtonKey('resume');
         setStatusKey(nextStatusKey);
         updateDisplay(false);
@@ -259,7 +265,7 @@
             remainingSeconds = Math.max(0, remainingSeconds - deltaSec);
             if (chkCountWork.checked) {
                 unrecordedWorkBuffer += actualStep;
-                if (unrecordedWorkBuffer >= 10) flushWorkBuffer();
+                if (unrecordedWorkBuffer >= 10) flushWorkBuffer({ cloudThrottleMs: 120000 });
             }
             updateDisplay(true);
 
@@ -280,7 +286,7 @@
             elapsedSeconds += deltaSec;
             if (chkCountWork.checked) {
                 unrecordedWorkBuffer += deltaSec;
-                if (unrecordedWorkBuffer >= 10) flushWorkBuffer();
+                if (unrecordedWorkBuffer >= 10) flushWorkBuffer({ cloudThrottleMs: 120000 });
             }
             updateDisplay(true);
         }
@@ -354,20 +360,37 @@
 
     btnDismissBreak?.addEventListener('click', hideBreakOffer);
 
+    const applyModeUI = (nextMode) => {
+        mode = nextMode === 'stopwatch' ? 'stopwatch' : 'timer';
+        const isTimer = mode === 'timer';
+        btnModeTimer.classList.toggle('active', isTimer);
+        btnModeTimer.setAttribute('aria-selected', String(isTimer));
+        btnModeStopwatch.classList.toggle('active', !isTimer);
+        btnModeStopwatch.setAttribute('aria-selected', String(!isTimer));
+        presetsRow.classList.toggle('hidden', !isTimer);
+    };
+
+    const syncPresetUI = (mins) => {
+        const standard = [25, 45, 60];
+        if (standard.includes(mins)) {
+            customInput.value = '';
+            selectPresetButton(mins, false);
+        } else {
+            presetsRow.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+            customInput.value = String(mins);
+        }
+    };
+
     btnModeTimer.addEventListener('click', () => {
         if (mode === 'timer') return;
         hideResetConfirm();
         hideBreakOffer();
         stopTimer('');
-        mode = 'timer';
-        btnModeTimer.classList.add('active');
-        btnModeTimer.setAttribute('aria-selected', 'true');
-        btnModeStopwatch.classList.remove('active');
-        btnModeStopwatch.setAttribute('aria-selected', 'false');
-        presetsRow.classList.remove('hidden');
+        applyModeUI('timer');
         setStartButtonKey('start');
         remainingSeconds = initialSeconds;
         updateDisplay(true);
+        store.setTimerPrefs?.({ mode: 'timer', presetMinutes, countWork: Boolean(chkCountWork?.checked) });
     });
 
     btnModeStopwatch.addEventListener('click', () => {
@@ -376,16 +399,18 @@
         hideBreakOffer();
         isBreakSession = false;
         stopTimer('');
-        mode = 'stopwatch';
-        btnModeStopwatch.classList.add('active');
-        btnModeStopwatch.setAttribute('aria-selected', 'true');
-        btnModeTimer.classList.remove('active');
-        btnModeTimer.setAttribute('aria-selected', 'false');
-        presetsRow.classList.add('hidden');
+        applyModeUI('stopwatch');
         chkCountWork.checked = true;
         setStartButtonKey('start');
         elapsedSeconds = 0;
         updateDisplay(true);
+        store.setTimerPrefs?.({ mode: 'stopwatch', presetMinutes, countWork: true });
+    });
+
+    chkCountWork?.addEventListener('change', () => {
+        if (!isBreakSession) {
+            store.setTimerPrefs?.({ mode, presetMinutes, countWork: Boolean(chkCountWork.checked) });
+        }
     });
 
     presetsRow.querySelectorAll('.preset-btn').forEach((btn) => {
@@ -393,7 +418,13 @@
             presetsRow.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
             customInput.value = '';
-            setPresetMinutes(Number(btn.dataset.mins), btn.dataset.break === 'true');
+            const mins = Number(btn.dataset.mins);
+            const isBreak = btn.dataset.break === 'true';
+            setPresetMinutes(mins, isBreak);
+            if (!isBreak) {
+                presetMinutes = Math.max(1, Math.min(300, Math.round(mins)));
+                store.setTimerPrefs?.({ mode, presetMinutes, countWork: Boolean(chkCountWork?.checked) });
+            }
         });
     });
 
@@ -404,6 +435,8 @@
             customInput.value = String(clamped);
             presetsRow.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
             setPresetMinutes(clamped, false);
+            presetMinutes = clamped;
+            store.setTimerPrefs?.({ mode, presetMinutes, countWork: Boolean(chkCountWork?.checked) });
         }
     });
 
@@ -607,6 +640,19 @@
 
     WorkApp.timer = {
         refreshSubjectUI,
+        applyPrefs(prefs) {
+            if (isRunning || hasActiveProgress() || !prefs || typeof prefs !== 'object') return;
+            const clean = store.sanitizeTimerPrefs ? store.sanitizeTimerPrefs(prefs) : prefs;
+            applyModeUI(clean.mode);
+            presetMinutes = clean.presetMinutes;
+            initialSeconds = presetMinutes * 60;
+            remainingSeconds = initialSeconds;
+            elapsedSeconds = 0;
+            isBreakSession = false;
+            if (chkCountWork) chkCountWork.checked = Boolean(clean.countWork);
+            syncPresetUI(presetMinutes);
+            updateDisplay(false);
+        },
         refreshLanguage() {
             setStartButtonKey(btnStartKey);
             setStatusKey(statusKey);
@@ -616,7 +662,9 @@
         }
     };
 
-    window.addEventListener('beforeunload', flushWorkBuffer);
+    window.addEventListener('beforeunload', () => flushWorkBuffer({ cloudThrottleMs: 0 }));
+    applyModeUI(mode);
+    syncPresetUI(presetMinutes);
     refreshSubjectUI();
     updateDisplay(false);
 })();

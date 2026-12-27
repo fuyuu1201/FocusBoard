@@ -11,8 +11,15 @@ window.WorkApp = window.WorkApp || {};
         theme: 'focusboard_theme_v1',
         style: 'focusboard_style_v1',
         lang: 'focusboard_lang_v1',
-        goal: 'focusboard_goal_hours_v1'
+        goal: 'focusboard_goal_hours_v1',
+        tombstones: 'focusboard_note_tombstones_v1',
+        subjectTombstones: 'focusboard_subject_tombstones_v1',
+        prefsUpdatedAt: 'focusboard_prefs_updated_v1',
+        timerPrefs: 'focusboard_timer_prefs_v1'
     };
+
+    const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+    const VALID_TIMER_MODES = new Set(['timer', 'stopwatch']);
 
     const VALID_COLORS = new Set(['yellow', 'blue', 'green', 'rose', 'violet']);
     const SUBJECT_PALETTE = [
@@ -184,10 +191,42 @@ window.WorkApp = window.WorkApp || {};
         return Object.assign({}, clean);
     };
 
+    const sanitizeTimestamp = (raw) => {
+        if (raw === null || raw === undefined || raw === '') return 0;
+        const num = Number(raw);
+        if (!Number.isFinite(num) || num <= 0) return 0;
+        return Math.round(num);
+    };
+
+    const sanitizeTombstones = (raw, nowMs = Date.now()) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+        const clean = Object.create(null);
+        for (const [id, val] of Object.entries(raw)) {
+            if (FORBIDDEN_KEYS.has(id) || !id || id.length > 80) continue;
+            const ts = sanitizeTimestamp(val);
+            if (!ts) continue;
+            if (nowMs - ts > TOMBSTONE_TTL_MS) continue;
+            clean[id] = ts;
+        }
+        return Object.assign({}, clean);
+    };
+
+    const sanitizeTimerPrefs = (raw) => {
+        const defaults = { mode: 'timer', presetMinutes: 25, countWork: true };
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults;
+        const mode = VALID_TIMER_MODES.has(raw.mode) ? raw.mode : 'timer';
+        const mins = Number(raw.presetMinutes);
+        const presetMinutes = Number.isFinite(mins) && mins >= 1 && mins <= 300
+            ? Math.round(mins)
+            : 25;
+        const countWork = typeof raw.countWork === 'boolean' ? raw.countWork : true;
+        return { mode, presetMinutes, countWork };
+    };
+
     const sanitizeNote = (raw, fallbackIndex = 0) => {
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
         const id = typeof raw.id === 'string' && raw.id.trim()
-            ? raw.id.slice(0, 80)
+            ? raw.id.trim().slice(0, 80)
             : `note-${Date.now()}-${fallbackIndex}-${Math.random().toString(36).slice(2, 6)}`;
         const priority = [1, 2, 3].includes(Number(raw.priority)) ? Number(raw.priority) : 2;
         const color = VALID_COLORS.has(raw.color) ? raw.color : 'yellow';
@@ -197,6 +236,8 @@ window.WorkApp = window.WorkApp || {};
         const tilt = Number.isFinite(Number(raw.tilt))
             ? Math.max(-2.5, Math.min(2.5, Number(raw.tilt)))
             : computeStableTilt(id);
+        const createdAt = sanitizeTimestamp(raw.createdAt);
+        const updatedAt = sanitizeTimestamp(raw.updatedAt);
 
         return {
             id,
@@ -207,7 +248,9 @@ window.WorkApp = window.WorkApp || {};
             x,
             y,
             zIndex,
-            tilt
+            tilt,
+            createdAt,
+            updatedAt
         };
     };
 
@@ -299,13 +342,27 @@ window.WorkApp = window.WorkApp || {};
     const cleanLoadedSubjects = Array.isArray(loadedSubjects) ? (sanitizeSubjects(loadedSubjects) || []) : [];
     const rawActiveSubject = safeGetItem(STORAGE_KEYS.activeSubject) || '';
     const validActiveSubject = cleanLoadedSubjects.some(s => s.id === rawActiveSubject) ? rawActiveSubject : '';
+    const rawTombstones = loadJSON(STORAGE_KEYS.tombstones, null);
+    const cleanTombstones = sanitizeTombstones(rawTombstones || {});
+    if (rawTombstones && Object.keys(rawTombstones).length !== Object.keys(cleanTombstones).length) {
+        saveJSON(STORAGE_KEYS.tombstones, cleanTombstones);
+    }
+    const rawSubjectTombstones = loadJSON(STORAGE_KEYS.subjectTombstones, null);
+    const cleanSubjectTombstones = sanitizeTombstones(rawSubjectTombstones || {});
+    if (rawSubjectTombstones && Object.keys(rawSubjectTombstones).length !== Object.keys(cleanSubjectTombstones).length) {
+        saveJSON(STORAGE_KEYS.subjectTombstones, cleanSubjectTombstones);
+    }
+    const loadedPrefsUpdatedAt = sanitizeTimestamp(safeGetItem(STORAGE_KEYS.prefsUpdatedAt));
+    const loadedTimerPrefs = sanitizeTimerPrefs(loadJSON(STORAGE_KEYS.timerPrefs, null));
 
     const state = {
         notes: Array.isArray(loadedNotes) ? (sanitizeNotes(loadedNotes) || []) : [],
+        noteTombstones: cleanTombstones,
         media: Array.isArray(loadedMedia) ? (sanitizeMedia(loadedMedia) || []) : [],
         hasStoredNotes: Array.isArray(loadedNotes),
         history: sanitizeHistory(loadedHistory) || {},
         subjects: cleanLoadedSubjects,
+        subjectTombstones: cleanSubjectTombstones,
         historyBySubject: sanitizeHistoryBySubject(loadedHistoryBySubject) || {},
         activeSubjectId: validActiveSubject,
         mode: getEffectiveMode(),
@@ -313,6 +370,8 @@ window.WorkApp = window.WorkApp || {};
         theme: getEffectiveMode(),
         lang: getStoredLang(),
         dailyGoalHours: getStoredGoalHours(),
+        timerPrefs: loadedTimerPrefs,
+        prefsUpdatedAt: loadedPrefsUpdatedAt,
         topZIndex: 10
     };
 
@@ -368,42 +427,107 @@ window.WorkApp = window.WorkApp || {};
         }
     };
 
+    const notifyCloudChange = (opts) => {
+        WorkApp.cloudSync?.schedulePush?.(opts);
+    };
+
+    const touchPrefs = () => {
+        state.prefsUpdatedAt = Date.now();
+        safeSetItem(STORAGE_KEYS.prefsUpdatedAt, String(state.prefsUpdatedAt));
+    };
+
     const store = {
         state,
         STORAGE_KEYS,
         VALID_COLORS,
+        VALID_STYLES,
+        VALID_MODES,
+        VALID_LANGS,
         SUBJECT_PALETTE,
         MAX_SUBJECTS,
         MAX_MEDIA_ITEMS,
+        TOMBSTONE_TTL_MS,
+        FORBIDDEN_KEYS,
+        safeGetItem,
+        safeSetItem,
+        safeRemoveItem,
+        syncThemeUI,
         getTodayKey,
         formatDuration,
         formatGoalLabel,
         computeStableTilt,
+        sanitizeTimestamp,
         sanitizeGoalHours,
         sanitizeHistory,
         sanitizeSubjects,
         sanitizeHistoryBySubject,
+        sanitizeNote,
         sanitizeNotes,
+        sanitizeTombstones,
+        sanitizeTimerPrefs,
         sanitizeMedia,
         refreshHeaderMeta,
 
-        saveNotes() {
+        saveNotes(opts = {}) {
             state.hasStoredNotes = true;
             saveJSON(STORAGE_KEYS.notes, state.notes);
+            if (opts.sync !== false) notifyCloudChange(opts);
+        },
+
+        saveTombstones() {
+            state.noteTombstones = sanitizeTombstones(state.noteTombstones);
+            saveJSON(STORAGE_KEYS.tombstones, state.noteTombstones);
+        },
+
+        recordNoteDeletion(noteId, deletedAt = Date.now(), opts = {}) {
+            if (typeof noteId !== 'string' || !noteId || noteId.length > 80 || FORBIDDEN_KEYS.has(noteId)) return;
+            state.noteTombstones[noteId] = sanitizeTimestamp(deletedAt) || Date.now();
+            this.saveTombstones();
+            if (opts.sync !== false) notifyCloudChange(opts);
+        },
+
+        clearNoteDeletion(noteId) {
+            if (typeof noteId !== 'string' || !noteId) return;
+            if (Object.prototype.hasOwnProperty.call(state.noteTombstones, noteId)) {
+                delete state.noteTombstones[noteId];
+                this.saveTombstones();
+            }
+        },
+
+        saveSubjectTombstones() {
+            state.subjectTombstones = sanitizeTombstones(state.subjectTombstones);
+            saveJSON(STORAGE_KEYS.subjectTombstones, state.subjectTombstones);
+        },
+
+        recordSubjectDeletion(subjectId, deletedAt = Date.now(), opts = {}) {
+            if (typeof subjectId !== 'string' || !subjectId || subjectId.length > 60 || FORBIDDEN_KEYS.has(subjectId)) return;
+            state.subjectTombstones[subjectId] = sanitizeTimestamp(deletedAt) || Date.now();
+            this.saveSubjectTombstones();
+            if (opts.sync !== false) notifyCloudChange(opts);
+        },
+
+        clearSubjectDeletion(subjectId) {
+            if (typeof subjectId !== 'string' || !subjectId) return;
+            if (Object.prototype.hasOwnProperty.call(state.subjectTombstones, subjectId)) {
+                delete state.subjectTombstones[subjectId];
+                this.saveSubjectTombstones();
+            }
         },
 
         saveMedia() {
             saveJSON(STORAGE_KEYS.media, state.media);
         },
 
-        saveSubjects() {
+        saveSubjects(opts = {}) {
             saveJSON(STORAGE_KEYS.subjects, state.subjects);
+            if (opts.sync !== false) notifyCloudChange(opts);
         },
 
-        saveHistory() {
+        saveHistory(opts = {}) {
             saveJSON(STORAGE_KEYS.history, state.history);
             saveJSON(STORAGE_KEYS.historyBySubject, state.historyBySubject);
             WorkApp.history?.refreshHeaderTotal();
+            if (opts.sync !== false) notifyCloudChange(opts);
         },
 
         getSubjectById(id) {
@@ -423,6 +547,8 @@ window.WorkApp = window.WorkApp || {};
             } else {
                 safeRemoveItem(STORAGE_KEYS.activeSubject);
             }
+            touchPrefs();
+            notifyCloudChange();
             WorkApp.timer?.refreshSubjectUI?.();
         },
 
@@ -436,7 +562,8 @@ window.WorkApp = window.WorkApp || {};
                 color: sanitizeSubjectColor(color, state.subjects.length)
             };
             state.subjects.push(subject);
-            this.saveSubjects();
+            this.clearSubjectDeletion(subject.id);
+            this.saveSubjects({ sync: false });
             this.setActiveSubject(subject.id);
             WorkApp.history?.renderHistoryModal();
             return subject;
@@ -456,6 +583,7 @@ window.WorkApp = window.WorkApp || {};
             const idx = state.subjects.findIndex(s => s.id === id);
             if (idx === -1) return false;
             state.subjects.splice(idx, 1);
+            this.recordSubjectDeletion(id, Date.now(), { sync: false });
             this.saveSubjects();
             if (state.activeSubjectId === id) {
                 this.setActiveSubject('');
@@ -466,7 +594,7 @@ window.WorkApp = window.WorkApp || {};
             return true;
         },
 
-        addWorkSeconds(seconds, dateKey = getTodayKey(), subjectId = state.activeSubjectId) {
+        addWorkSeconds(seconds, dateKey = getTodayKey(), subjectId = state.activeSubjectId, opts = {}) {
             if (!seconds || seconds <= 0) return;
             state.history[dateKey] = (state.history[dateKey] || 0) + seconds;
             if (subjectId && state.subjects.some(s => s.id === subjectId)) {
@@ -475,7 +603,8 @@ window.WorkApp = window.WorkApp || {};
                 }
                 state.historyBySubject[dateKey][subjectId] = (state.historyBySubject[dateKey][subjectId] || 0) + seconds;
             }
-            this.saveHistory();
+            const throttleMs = Number.isFinite(opts.cloudThrottleMs) ? opts.cloudThrottleMs : 120000;
+            this.saveHistory(throttleMs > 0 ? { throttleMs } : {});
         },
 
         setWorkMinutes(minutesDelta, dateKey = getTodayKey(), subjectId = '') {
@@ -522,12 +651,16 @@ window.WorkApp = window.WorkApp || {};
             const next = VALID_STYLES.has(theme) ? theme : 'cork';
             safeSetItem(STORAGE_KEYS.style, next);
             syncThemeUI();
+            touchPrefs();
+            notifyCloudChange();
         },
 
         setMode(mode) {
             if (!VALID_MODES.has(mode)) return;
             safeSetItem(STORAGE_KEYS.theme, mode);
             syncThemeUI();
+            touchPrefs();
+            notifyCloudChange();
         },
 
         toggleTheme() {
@@ -539,12 +672,16 @@ window.WorkApp = window.WorkApp || {};
                 safeSetItem(STORAGE_KEYS.theme, target);
             }
             syncThemeUI();
+            touchPrefs();
+            notifyCloudChange();
         },
 
         setLanguage(lang) {
             const next = VALID_LANGS.has(lang) ? lang : 'fr';
             state.lang = next;
             safeSetItem(STORAGE_KEYS.lang, next);
+            touchPrefs();
+            notifyCloudChange();
             WorkApp.i18n?.applyAll();
         },
 
@@ -553,8 +690,21 @@ window.WorkApp = window.WorkApp || {};
             if (clean === null) return false;
             state.dailyGoalHours = clean;
             safeSetItem(STORAGE_KEYS.goal, String(clean));
+            touchPrefs();
+            notifyCloudChange();
             WorkApp.history?.renderHistoryModal();
             return true;
+        },
+
+        setTimerPrefs(partial) {
+            if (!partial || typeof partial !== 'object') return;
+            state.timerPrefs = sanitizeTimerPrefs({
+                ...state.timerPrefs,
+                ...partial
+            });
+            saveJSON(STORAGE_KEYS.timerPrefs, state.timerPrefs);
+            touchPrefs();
+            notifyCloudChange();
         },
 
         buildFullBackup() {
@@ -703,6 +853,7 @@ window.WorkApp = window.WorkApp || {};
                 if (typeof s.activeSubjectId === 'string') {
                     this.setActiveSubject(s.activeSubjectId);
                 }
+                touchPrefs();
             }
 
             if (!state.subjects.some(s => s.id === state.activeSubjectId)) {
@@ -753,6 +904,55 @@ window.WorkApp = window.WorkApp || {};
             state.dailyGoalHours = getStoredGoalHours();
             WorkApp.history?.renderHistoryModal();
             WorkApp.settings?.refreshLanguage();
+        }
+        if (e.key === STORAGE_KEYS.notes) {
+            const nextNotes = loadJSON(STORAGE_KEYS.notes, null);
+            if (Array.isArray(nextNotes)) {
+                state.notes = sanitizeNotes(nextNotes) || [];
+                state.hasStoredNotes = true;
+                const allZ = [
+                    ...state.notes.map(n => n.zIndex || 1),
+                    ...state.media.map(m => m.zIndex || 1)
+                ];
+                state.topZIndex = allZ.length > 0 ? Math.max(...allZ, 10) : 10;
+                WorkApp.whiteboard?.syncFromStore?.();
+            }
+        }
+        if (e.key === STORAGE_KEYS.tombstones) {
+            state.noteTombstones = sanitizeTombstones(loadJSON(STORAGE_KEYS.tombstones, {}) || {});
+        }
+        if (e.key === STORAGE_KEYS.subjectTombstones) {
+            state.subjectTombstones = sanitizeTombstones(loadJSON(STORAGE_KEYS.subjectTombstones, {}) || {});
+        }
+        if (e.key === STORAGE_KEYS.subjects) {
+            const nextSubjects = loadJSON(STORAGE_KEYS.subjects, []);
+            state.subjects = Array.isArray(nextSubjects) ? (sanitizeSubjects(nextSubjects) || []) : [];
+            if (!state.subjects.some(s => s.id === state.activeSubjectId)) {
+                state.activeSubjectId = '';
+            }
+            WorkApp.timer?.refreshSubjectUI?.();
+            WorkApp.history?.renderHistoryModal();
+        }
+        if (e.key === STORAGE_KEYS.activeSubject) {
+            const rawActive = safeGetItem(STORAGE_KEYS.activeSubject) || '';
+            state.activeSubjectId = state.subjects.some(s => s.id === rawActive) ? rawActive : '';
+            WorkApp.timer?.refreshSubjectUI?.();
+        }
+        if (e.key === STORAGE_KEYS.history || e.key === STORAGE_KEYS.historyBySubject) {
+            state.history = sanitizeHistory(loadJSON(STORAGE_KEYS.history, {})) || {};
+            state.historyBySubject = sanitizeHistoryBySubject(loadJSON(STORAGE_KEYS.historyBySubject, {})) || {};
+            WorkApp.history?.refreshHeaderTotal();
+            WorkApp.history?.renderHistoryModal();
+        }
+        if (e.key === STORAGE_KEYS.timerPrefs) {
+            state.timerPrefs = sanitizeTimerPrefs(loadJSON(STORAGE_KEYS.timerPrefs, null));
+            WorkApp.timer?.applyPrefs?.(state.timerPrefs);
+        }
+        if (e.key === STORAGE_KEYS.prefsUpdatedAt) {
+            state.prefsUpdatedAt = sanitizeTimestamp(safeGetItem(STORAGE_KEYS.prefsUpdatedAt));
+        }
+        if (e.key === 'focusboard_cloud_sync_enabled_v1') {
+            WorkApp.cloudSync?.handleStorageSyncFlag?.(e.newValue);
         }
     });
 

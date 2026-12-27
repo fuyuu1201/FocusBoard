@@ -18,16 +18,29 @@ FocusBoard is a zero-dependency static web app organized as small IIFE modules a
 | `js/whiteboard.js` | Incremental DOM reconciliation (`Map`), Pointer Events drag/resize, clipboard paste & file drop, GIF `<canvas>` freeze, undo toast |
 | `js/player.js` | Local audio deck, drag-and-drop, safe URL validation, `beforeunload` Object URL revocation |
 | `js/history.js` | Native `<dialog>` study log, unboxed summary strip, 14-day chart, collapsible manual adjustment |
-| `js/settings.js` | Native `<dialog>` settings panel (`FR`/`EN`, daily goal, full `.json` export/import) |
+| `js/cloud-sync.js` | Optional lazy-loaded Firebase Cloud Sync (Google/GitHub popup auth, `getDoc`/debounced `setDoc`, safe merge & 30-day tombstones) |
+| `js/settings.js` | Native `<dialog>` settings panel (`FR`/`EN`, daily goal, full `.json` export/import, Cloud Sync pre-warm trigger) |
 | `tests/*.spec.js` | Playwright E2E, visual-state, backup round-trip, and security regression suite |
 
 ## Storage
 
-- **`localStorage` (`focusboard_*_v1`):** Notes metadata, media metadata, daily work history (`YYYY-MM-DD -> seconds`), custom subjects (`focusboard_subjects_v1`), per-subject daily breakdown (`focusboard_history_subjects_v1`), active subject, visual theme, light/dark mode override, language, and daily goal hours.
-- **`IndexedDB` (`focusboard_media_v1` / `blobs`):** Binary image/GIF blobs keyed by `mediaId`, automatically pruned of orphans on startup and after delete undo windows expire.
+- **`localStorage` (`focusboard_*_v1`):** Notes metadata (with `createdAt`/`updatedAt`), deletion tombstones (`focusboard_note_tombstones_v1`), media metadata, daily work history (`YYYY-MM-DD -> seconds`), custom subjects (`focusboard_subjects_v1`), per-subject daily breakdown (`focusboard_history_subjects_v1`), active subject, visual theme, light/dark mode override, language, daily goal hours, timer preferences (`focusboard_timer_prefs_v1`), preferences timestamp (`focusboard_prefs_updated_v1`), and the optional sync flag (`focusboard_cloud_sync_enabled_v1`).
+- **`IndexedDB` (`focusboard_media_v1` / `blobs`):** Binary image/GIF blobs keyed by `mediaId`, automatically pruned of orphans on startup and after delete undo windows expire (always local-only).
+
+## Cloud Sync
+
+FocusBoard remains a zero-build static site using classic `<script defer>` tags (preserving `file://` compatibility). Optional Cloud Sync in `js/cloud-sync.js` integrates with the shared `fuyuu-study-sync` Firebase project (Spark free plan, Analytics disabled, Europe Firestore).
+
+- **Lazy-loaded ES SDK (pinned `13.5.1`):** `firebase-app.js`, `firebase-auth.js`, and `firebase-firestore.js` are dynamically `import()`ed only from `https://www.gstatic.com/firebasejs/13.5.1/` when `focusboard_cloud_sync_enabled_v1 === '1'` or when the Settings modal opens. Anonymous/offline boots incur zero Firebase/Google network requests.
+- **`file://` guard:** When `location.protocol === 'file:'`, dynamic imports are skipped and the Settings UI displays a localized "Web version only / Version web uniquement" notice.
+- **Safari gesture safety & Auth:** Pre-warming on Settings open disables the sign-in buttons while loading so clicking **Google** or **GitHub** invokes `signInWithPopup` (never `signInWithRedirect`) synchronously within Safari's user gesture. `auth/account-exists-with-different-credential` infers the alternate provider directly without calling `fetchSignInMethodsForEmail()` (empty under Email Enumeration Protection). Sign-out flushes/cancels pending writes, clears `focusboard_cloud_sync_enabled_v1`, and never deletes local data.
+- **Firestore document (`users/{uid}/apps/focusboard`):** Single lightweight JSON document containing `schemaVersion`, `updatedAt`, `notes`, `tombstones` (per-note `deletedAt`, auto-pruned after 30 days), `subjectTombstones` (per-subject `deletedAt`, 30-day TTL), `history`, `subjects`, `historyBySubject`, and `preferences` (theme, mode, lang, dailyGoalHours, activeSubjectId, timer, `updatedAt`). Binary Polaroid/GIF/audio blobs stay local in `IndexedDB`.
+- **Sync cadence & payload guard:** Pulls use `getDoc` on sign-in, authenticated boot, throttled `visibilitychange` (visible, 30s), and manual "Sync now" — no persistent `onSnapshot` listener is opened. Writes are debounced 2.5s after edits (active timer ticks are throttled to 2 min in the cloud while updating `localStorage` every 10s, and pausing/stopping flushes in 2.5s), flush on `visibilitychange` (hidden), ignore focus-only `zIndex` clicks, sync across same-browser tabs via `storage` events, and are guarded under 800 KB UTF-8 (`MAX_CLOUD_PAYLOAD_BYTES`, below Firestore's 1 MiB cap).
+- **Safe conflict merge (`mergeCloudState`):** Pure helpers `sanitizeCloudPayload()` and `mergeCloudState()` union daily history taking `Math.max` per date, merge notes by `id` + `updatedAt` with tombstone precedence (`deletedAt >= updatedAt` wins, preventing resurrection), ignore unedited default welcome notes on fresh devices, union subjects while respecting `subjectTombstones`, and adopt newer preferences (`updatedAt`). In-flight pulls/pushes verify `uid` and monotonic `dirtyVersion` counters so sign-out or mid-flight edits are never overwritten.
 
 ## Security Model
 
-- **Strict CSP:** `default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none';`
+- **Strict CSP:** `default-src 'none'; script-src 'self' https://www.gstatic.com https://apis.google.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; frame-src https://fuyuu-study-sync.firebaseapp.com https://apis.google.com; connect-src https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'none';`
+- **Firestore security rules (already published on `fuyuu-study-sync`):** Locked down so only authenticated users can read/write their own document at `users/{uid}/apps/focusboard` (and `ankicreator` for the sibling app); all other paths are denied.
 - **No unsafe DOM sinks:** Zero `innerHTML` / `eval` / inline event handlers; all dynamic strings write via `textContent` / `.value`.
-- **Upload & import hardening:** Magic-byte validation blocks `.svg` / `.html` / spoofed `fake.gif` uploads; JSON imports enforce a 30 MB cap, strip `__proto__`/`constructor`/`prototype`, and clamp all numeric/enum fields.
+- **Upload & import hardening:** Magic-byte validation blocks `.svg` / `.html` / spoofed `fake.gif` uploads; JSON imports enforce a 30 MB cap, strip `__proto__`/`constructor`/`prototype`, and clamp all numeric/enum fields. Cloud payloads undergo the same strict sanitization (`sanitizeCloudPayload`).
