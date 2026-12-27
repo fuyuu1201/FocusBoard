@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="cork" data-mode="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none';">
+    <meta name="description" content="FocusBoard — Espace de travail tactile avec horloge à volets, post-its, photos, GIFs, ambiance audio et suivi du temps.">
+    <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+    <script src="js/theme-init.js"></script>
+    <title>FocusBoard — Espace de travail</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;500;600;700&family=Instrument+Serif&family=Shantell+Sans:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css">
+
+    <!-- Playlist locale + modules applicatifs -->
+    <script defer src="audio/playlist.js"></script>
+    <script defer src="js/i18n.js"></script>
+    <script defer src="js/media-store.js"></script>
+    <script defer src="js/store.js"></script>
+    <script defer src="js/timer.js"></script>
+    <script defer src="js/whiteboard.js"></script>
+    <script defer src="js/player.js"></script>
+    <script defer src="js/history.js"></script>
+    <script defer src="js/settings.js"></script>
+</head>
+<body>
+
+    <!-- BARRE SUPÉRIEURE -->
+    <header class="topbar">
+        <div class="topbar-left">
+            <div class="brand">
+                <span>FocusBoard</span>
+            </div>
+            <span class="topbar-sep" aria-hidden="true"></span>
+            <span id="greeting-label" class="greeting-label"></span>
+            <span id="current-date-label" class="date-label"></span>
+        </div>
+
+        <div class="topbar-right">
+            <div class="theme-switch" role="group" aria-label="Style du bureau" data-i18n-aria="themeGroupAria">
+                <button type="button" class="theme-switch-btn active" data-theme-choice="cork" aria-pressed="true" data-i18n="themeCork">Liège</button>
+                <button type="button" class="theme-switch-btn" data-theme-choice="architect" aria-pressed="false" data-i18n="themeArchitect">Architecte</button>
+            </div>
+
+            <button type="button" id="btn-open-history" class="history-trigger-btn" title="Voir l'historique des heures de travail" data-i18n-title="historyBtnTitle">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9"></circle>
+                    <polyline points="12 7 12 12 15 14"></polyline>
+                </svg>
+                <span><span data-i18n="todayLabel">Aujourd'hui</span> : <strong id="header-today-total">0h 00m</strong></span>
+            </button>
+
+            <button type="button" id="btn-theme-toggle" class="icon-btn" title="Basculer mode clair / sombre" aria-label="Changer de mode" data-i18n-title="modeToggleTitle" data-i18n-aria="modeToggleAria">
+                <svg id="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                </svg>
+                <svg id="icon-sun" class="hidden" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <circle cx="12" cy="12" r="5"></circle>
+                    <line x1="12" y1="1" x2="12" y2="3"></line>
+                    <line x1="12" y1="21" x2="12" y2="23"></line>
+                    <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+                    <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+                    <line x1="1" y1="12" x2="3" y2="12"></line>
+                    <line x1="21" y1="12" x2="23" y2="12"></line>
+                    <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+                    <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+                </svg>
+            </button>
+
+            <button type="button" id="btn-open-settings" class="icon-btn" title="Paramètres" aria-label="Ouvrir les paramètres" data-i18n-title="settingsBtnTitle" data-i18n-aria="settingsBtnAria">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                </svg>
+            </button>
+        </div>
+    </header>
+
+    <!-- ESPACE PRINCIPAL -->
+    <main class="workspace">
+
+        <!-- COLONNE GAUCHE : SURFACE DE BUREAU UNIFIÉE -->
+        <aside class="sidebar">
+
+            <!-- SECTION MINUTEUR -->
+            <section class="desk-section timer-card" aria-label="Minuteur et chronomètre" data-i18n-aria="timerSectionAria">
+                <div class="timer-progress-track" aria-hidden="true">
+                    <div id="timer-progress-fill" class="timer-progress-fill"></div>
+                </div>
+
+                <div class="card-header">
+                    <div class="segmented-control" role="tablist" aria-label="Mode du compteur" data-i18n-aria="modeGroupAria">
+                        <button type="button" id="mode-timer" class="seg-btn active" role="tab" aria-selected="true" data-i18n="modeTimer">Minuteur</button>
+                        <button type="button" id="mode-stopwatch" class="seg-btn" role="tab" aria-selected="false" data-i18n="modeStopwatch">Chrono</button>
+                    </div>
+                    <label class="track-toggle" title="Enregistrer ce temps dans l'historique quotidien" data-i18n-title="countTitle">
+                        <input type="checkbox" id="chk-count-work" checked>
+                        <span data-i18n="countLabel">Compter</span>
+                    </label>
+                </div>
+
+                <div class="timer-display-wrap">
+                    <div class="flip-clock-shell">
+                        <div id="timer-display" class="flip-clock-window" role="timer" aria-live="off" aria-label="25:00">
+                            <div id="flip-group-hh" class="flip-group hidden">
+                                <div class="flip-card" data-unit="hh">
+                                    <div class="flip-half flip-top"><span>00</span></div>
+                                    <div class="flip-half flip-bottom"><span>00</span></div>
+                                    <div class="flip-flap flip-flap-top" aria-hidden="true"><span>00</span></div>
+                                    <div class="flip-flap flip-flap-bottom" aria-hidden="true"><span>00</span></div>
+                                    <span class="flip-hinge flip-hinge-l" aria-hidden="true"></span>
+                                    <span class="flip-hinge flip-hinge-r" aria-hidden="true"></span>
+                                </div>
+                                <span class="flip-colon" aria-hidden="true">:</span>
+                            </div>
+
+                            <div id="flip-group-mm" class="flip-group">
+                                <div class="flip-card" data-unit="mm">
+                                    <div class="flip-half flip-top"><span>25</span></div>
+                                    <div class="flip-half flip-bottom"><span>25</span></div>
+                                    <div class="flip-flap flip-flap-top" aria-hidden="true"><span>25</span></div>
+                                    <div class="flip-flap flip-flap-bottom" aria-hidden="true"><span>25</span></div>
+                                    <span class="flip-hinge flip-hinge-l" aria-hidden="true"></span>
+                                    <span class="flip-hinge flip-hinge-r" aria-hidden="true"></span>
+                                </div>
+                                <span class="flip-colon" aria-hidden="true">:</span>
+                            </div>
+
+                            <div id="flip-group-ss" class="flip-group">
+                                <div class="flip-card" data-unit="ss">
+                                    <div class="flip-half flip-top"><span>00</span></div>
+                                    <div class="flip-half flip-bottom"><span>00</span></div>
+                                    <div class="flip-flap flip-flap-top" aria-hidden="true"><span>00</span></div>
+                                    <div class="flip-flap flip-flap-bottom" aria-hidden="true"><span>00</span></div>
+                                    <span class="flip-hinge flip-hinge-l" aria-hidden="true"></span>
+                                    <span class="flip-hinge flip-hinge-r" aria-hidden="true"></span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="flip-nameplate hidden">
+                            <span id="timer-status" class="timer-status" aria-live="polite"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="break-offer" class="break-offer hidden" role="status" aria-live="polite">
+                    <span class="break-offer-text" data-i18n="breakOfferText">Envie d'une vraie pause ?</span>
+                    <div class="break-offer-actions">
+                        <button type="button" id="btn-start-break" class="btn-primary small" data-i18n="break10m">Pause 10m</button>
+                        <button type="button" id="btn-dismiss-break" class="small-btn" data-i18n="later">Plus tard</button>
+                    </div>
+                </div>
+
+                <!-- Préréglages du minuteur -->
+                <div id="timer-presets" class="presets-row">
+                    <button type="button" class="preset-btn active" data-mins="25">25m</button>
+                    <button type="button" class="preset-btn" data-mins="45">45m</button>
+                    <button type="button" class="preset-btn" data-mins="60">1h</button>
+                    <button type="button" class="preset-btn" data-mins="10" data-break="true" data-i18n="break10m">Pause 10m</button>
+                    <div class="custom-min-wrap" title="Durée personnalisée en minutes" data-i18n-title="customMinTitle">
+                        <input type="number" id="custom-minutes" min="1" max="300" placeholder="Min" aria-label="Durée personnalisée en minutes" data-i18n-aria="customMinAria">
+                    </div>
+                </div>
+
+                <div class="timer-actions">
+                    <button type="button" id="btn-timer-start" class="btn-primary">Démarrer</button>
+                    <button type="button" id="btn-timer-reset" class="btn-secondary" title="Réinitialiser" aria-label="Réinitialiser le minuteur" data-i18n-title="resetTitle" data-i18n-aria="resetAria">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+                            <path d="M3 3v5h5"></path>
+                        </svg>
+                    </button>
+                    <div id="reset-confirm" class="reset-confirm hidden" role="group" aria-live="polite">
+                        <span class="reset-confirm-label" data-i18n="resetConfirmQ">Réinitialiser ?</span>
+                        <button type="button" id="btn-reset-yes" class="reset-confirm-btn is-danger" data-i18n="yes">Oui</button>
+                        <button type="button" id="btn-reset-no" class="reset-confirm-btn" data-i18n="no">Non</button>
+                    </div>
+                </div>
+            </section>
+
+            <hr class="desk-divider" aria-hidden="true">
+
+            <!-- SECTION LECTEUR AUDIO (DECK STUDIO) -->
+            <section class="desk-section player-card" id="player-card" aria-label="Lecteur d'ambiance audio" data-i18n-aria="audioSectionAria">
+                <div class="card-header">
+                    <span class="section-title" data-i18n="audioTitle">Ambiance audio</span>
+                    <label class="small-btn cursor-pointer" title="Ajouter des fichiers audio (MP3, WebM, M4A, OGG...)" data-i18n-title="addAudioTitle">
+                        + Audio
+                        <input type="file" id="audio-file-input" accept="audio/*,.webm,audio/webm,video/webm" multiple hidden>
+                    </label>
+                </div>
+
+                <div class="now-playing">
+                    <div id="track-title" class="track-title">Aucune piste sélectionnée</div>
+                    <div class="progress-row">
+                        <span id="audio-current" class="time-code">0:00</span>
+                        <input type="range" id="audio-seek" min="0" max="100" value="0" step="0.1" class="seek-slider" aria-label="Position de lecture" data-i18n-aria="seekAria">
+                        <span id="audio-duration" class="time-code">0:00</span>
+                    </div>
+                </div>
+
+                <div class="player-controls">
+                    <button type="button" id="btn-prev" class="icon-btn" title="Piste précédente" aria-label="Piste précédente" data-i18n-title="prevAria" data-i18n-aria="prevAria">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <polygon points="19 20 9 12 19 4 19 20"></polygon>
+                            <line x1="5" y1="19" x2="5" y2="5"></line>
+                        </svg>
+                    </button>
+                    <button type="button" id="btn-play" class="play-btn" title="Lecture / Pause" aria-label="Lecture ou pause" data-i18n-title="playAria" data-i18n-aria="playAria">
+                        <svg id="icon-play" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <polygon points="6 4 20 12 6 20 6 4"></polygon>
+                        </svg>
+                        <svg id="icon-pause" class="hidden" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <rect x="6" y="4" width="4" height="16"></rect>
+                            <rect x="14" y="4" width="4" height="16"></rect>
+                        </svg>
+                    </button>
+                    <button type="button" id="btn-next" class="icon-btn" title="Piste suivante" aria-label="Piste suivante" data-i18n-title="nextAria" data-i18n-aria="nextAria">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <polygon points="5 4 15 12 5 20 5 4"></polygon>
+                            <line x1="19" y1="5" x2="19" y2="19"></line>
+                        </svg>
+                    </button>
+                    <button type="button" id="btn-loop" class="icon-btn" title="Boucle sur la piste" aria-label="Répéter la piste" aria-pressed="false" data-i18n-title="loopAria" data-i18n-aria="loopAria">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <polyline points="17 1 21 5 17 9"></polyline>
+                            <path d="M3 11V9a4 4 0 0 1 4-4h14"></path>
+                            <polyline points="7 23 3 19 7 15"></polyline>
+                            <path d="M21 13v2a4 4 0 0 1-4 4H3"></path>
+                        </svg>
+                    </button>
+                    <div class="volume-wrap" title="Volume">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                        </svg>
+                        <input type="range" id="audio-volume" min="0" max="1" step="0.02" value="0.7" class="vol-slider" aria-label="Volume audio" data-i18n-aria="volumeAria">
+                    </div>
+                </div>
+
+                <div id="playlist-container" class="playlist-list"></div>
+                <audio id="audio-element" preload="metadata"></audio>
+            </section>
+
+        </aside>
+
+        <!-- ZONE DROITE : TABLEAU PHYSIQUE -->
+        <section class="board-section" aria-label="Tableau de post-its" data-i18n-aria="boardAria">
+            <div class="board-toolbar">
+                <div class="toolbar-group">
+                    <button type="button" id="btn-add-note" class="btn-primary small" data-i18n="addNote">
+                        + Nouveau post-it
+                    </button>
+                    <label class="small-btn cursor-pointer" id="btn-add-photo" title="Ajouter une photo ou un GIF" data-i18n-title="addPhotoTitle">
+                        <span data-i18n="addPhoto">+ Photo</span>
+                        <input type="file" id="photo-file-input" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
+                    </label>
+                    <div class="color-picker-bar" id="new-note-colors" role="group" aria-label="Couleur par défaut des nouveaux post-its" title="Couleur par défaut des nouveaux post-its" data-i18n-aria="colorBarAria" data-i18n-title="colorBarAria">
+                        <button type="button" class="swatch active" data-color="yellow" aria-label="Jaune" aria-pressed="true" data-i18n-aria="colorYellow"></button>
+                        <button type="button" class="swatch" data-color="blue" aria-label="Bleu" aria-pressed="false" data-i18n-aria="colorBlue"></button>
+                        <button type="button" class="swatch" data-color="green" aria-label="Vert" aria-pressed="false" data-i18n-aria="colorGreen"></button>
+                        <button type="button" class="swatch" data-color="rose" aria-label="Rose" aria-pressed="false" data-i18n-aria="colorRose"></button>
+                        <button type="button" class="swatch" data-color="violet" aria-label="Violet" aria-pressed="false" data-i18n-aria="colorViolet"></button>
+                    </div>
+                </div>
+
+                <div class="toolbar-group">
+                    <div class="filter-tabs" id="priority-filters" role="group" aria-label="Filtrer par priorité" data-i18n-aria="filterGroupAria">
+                        <button type="button" class="filter-btn active" data-prio="all" aria-pressed="true" data-i18n="filterAll">Toutes</button>
+                        <button type="button" class="filter-btn" data-prio="1" aria-pressed="false" data-i18n="prio1">Haute</button>
+                        <button type="button" class="filter-btn" data-prio="2" aria-pressed="false" data-i18n="prio2">Moyenne</button>
+                        <button type="button" class="filter-btn" data-prio="3" aria-pressed="false" data-i18n="prio3">Basse</button>
+                    </div>
+
+                    <button type="button" id="btn-sort-board" class="small-btn" title="Aligner automatiquement les post-its par priorité" data-i18n="alignByPrio" data-i18n-title="alignByPrioTitle">
+                        Aligner par priorité
+                    </button>
+
+                    <label class="track-toggle">
+                        <input type="checkbox" id="chk-hide-done">
+                        <span data-i18n="hideDone">Masquer faits</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="board-frame">
+                <div id="whiteboard-viewport" class="whiteboard-viewport">
+                    <div id="whiteboard-canvas" class="whiteboard-canvas">
+                        <div class="board-ruler-top" aria-hidden="true"></div>
+                        <div class="board-ruler-left" aria-hidden="true"></div>
+                    </div>
+                    <div id="board-empty-state" class="board-empty hidden" aria-live="polite"></div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- NOTIFICATION ANNULATION -->
+    <div id="undo-toast" class="undo-toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- MODALE HISTORIQUE DES HEURES (DIALOG NATIF, ÉPURÉ) -->
+    <dialog id="history-modal" class="app-dialog history-dialog" closedby="any" aria-labelledby="history-modal-title">
+        <div class="modal-card" tabindex="-1">
+            <div class="modal-header">
+                <div>
+                    <h1 id="history-modal-title" data-i18n="historyTitle">Historique du temps de travail</h1>
+                    <p class="modal-sub" data-i18n="historySub">Suivi de tes sessions enregistrées jour par jour</p>
+                </div>
+                <button type="button" id="btn-close-history" class="icon-btn" aria-label="Fermer" data-i18n-aria="closeAria">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Bandeau typographique unique (séparateurs verticaux fins, sans boîtes SaaS) -->
+            <div class="summary-strip">
+                <div class="summary-item">
+                    <span class="stat-label" data-i18n="statToday">Aujourd'hui</span>
+                    <strong id="stat-today" class="stat-value">0h 00m</strong>
+                </div>
+                <div class="summary-item">
+                    <span class="stat-label" data-i18n="statWeek">7 derniers jours</span>
+                    <strong id="stat-week" class="stat-value">0h 00m</strong>
+                </div>
+                <div class="summary-item">
+                    <span class="stat-label" data-i18n="statAvg">Moyenne / jour actif</span>
+                    <strong id="stat-avg" class="stat-value">0h 00m</strong>
+                </div>
+                <div class="summary-item">
+                    <span class="stat-label" data-i18n="statTotal">Total cumulé</span>
+                    <strong id="stat-total" class="stat-value">0h 00m</strong>
+                </div>
+            </div>
+
+            <hr class="modal-rule" aria-hidden="true">
+
+            <!-- Graphique 14 derniers jours posé directement sur la surface -->
+            <div class="chart-section">
+                <div class="chart-header">
+                    <span data-i18n="last14Days">14 derniers jours</span>
+                    <span id="chart-hover-info" class="chart-hover-info">Survole une barre pour le détail</span>
+                </div>
+                <div id="history-chart" class="bar-chart"></div>
+            </div>
+
+            <!-- Ajustement manuel masqué par défaut -->
+            <div class="manual-adjust-area">
+                <button type="button" id="btn-toggle-manual" class="manual-toggle-btn" aria-expanded="false" aria-controls="manual-log-form">
+                    + Ajuster manuellement
+                </button>
+                <form id="manual-log-form" class="manual-form hidden">
+                    <input type="date" id="manual-date" aria-label="Date à ajuster" data-i18n-aria="manualDateAria" required>
+                    <input type="number" id="manual-mins" min="-600" max="900" placeholder="+/- min" aria-label="Minutes à ajouter ou retirer" data-i18n-aria="manualMinsAria" data-i18n-placeholder="manualMinsPlaceholder" required>
+                    <button type="submit" class="small-btn" data-i18n="manualApply">Ajuster</button>
+                </form>
+            </div>
+
+            <div class="history-table-wrap">
+                <table class="history-table">
+                    <thead>
+                        <tr>
+                            <th data-i18n="colDate">Date</th>
+                            <th data-i18n="colDuration">Durée travaillée</th>
+                            <th id="history-progress-th">Progression (obj. 4h)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="history-tbody"></tbody>
+                </table>
+            </div>
+        </div>
+    </dialog>
+
+    <!-- MODALE PARAMÈTRES (DIALOG NATIF, LISTE PLATE) -->
+    <dialog id="settings-modal" class="app-dialog settings-dialog" closedby="any" aria-labelledby="settings-modal-title">
+        <div class="modal-card settings-card" tabindex="-1">
+            <div class="modal-header">
+                <div>
+                    <h1 id="settings-modal-title" data-i18n="settingsTitle">Paramètres</h1>
+                    <p class="modal-sub" data-i18n="settingsSub">Préférences locales enregistrées dans ce navigateur</p>
+                </div>
+                <button type="button" id="btn-close-settings" class="icon-btn" aria-label="Fermer" data-i18n-aria="closeAria">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="settings-list">
+                <div class="settings-row">
+                    <div class="settings-meta">
+                        <span class="settings-title" data-i18n="settingLangTitle">Langue</span>
+                        <span class="settings-sub" data-i18n="settingLangSub">Texte de l'interface et format des dates</span>
+                    </div>
+                    <div class="segmented-control" role="group" aria-label="Langue" data-i18n-aria="settingLangTitle">
+                        <button type="button" class="seg-btn active" data-lang-choice="fr" aria-pressed="true">FR</button>
+                        <button type="button" class="seg-btn" data-lang-choice="en" aria-pressed="false">EN</button>
+                    </div>
+                </div>
+
+                <div class="settings-row">
+                    <div class="settings-meta">
+                        <label for="setting-daily-goal" class="settings-title" data-i18n="settingGoalTitle">Objectif quotidien</label>
+                        <span class="settings-sub" data-i18n="settingGoalSub">Repère des barres de progression dans l’historique</span>
+                    </div>
+                    <div class="goal-input-wrap">
+                        <input type="number" id="setting-daily-goal" min="0.5" max="24" step="0.5" value="4" aria-label="Objectif quotidien en heures" data-i18n-aria="settingGoalAria">
+                        <span class="goal-unit">h</span>
+                    </div>
+                </div>
+
+                <div class="settings-row">
+                    <div class="settings-meta">
+                        <span class="settings-title" data-i18n="settingBackupTitle">Sauvegarde complète (.json)</span>
+                        <span class="settings-sub" data-i18n="settingBackupSub">Post-its, historique, objectif, thème et langue</span>
+                    </div>
+                    <div class="backup-btns">
+                        <button type="button" id="btn-export-data" class="small-btn" data-i18n="exportBtn">Exporter</button>
+                        <label class="small-btn cursor-pointer">
+                            <span data-i18n="importBtn">Importer</span>
+                            <input type="file" id="import-data-input" accept="application/json" hidden>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <p id="settings-feedback" class="import-feedback hidden" role="status" aria-live="polite"></p>
+        </div>
+    </dialog>
+
+</body>
+</html>

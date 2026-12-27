@@ -1,0 +1,13 @@
+{
+  "name": "focusboard",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Tactile static workspace with flip clock, sticky notes, photos, GIFs, audio player, and time history.",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.51.0"
+  }
+}

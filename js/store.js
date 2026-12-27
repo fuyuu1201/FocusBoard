@@ -1,0 +1,550 @@
+window.WorkApp = window.WorkApp || {};
+
+(() => {
+    const STORAGE_KEYS = {
+        notes: 'focusboard_notes_v1',
+        media: 'focusboard_media_v1',
+        history: 'focusboard_history_v1',
+        theme: 'focusboard_theme_v1',
+        style: 'focusboard_style_v1',
+        lang: 'focusboard_lang_v1',
+        goal: 'focusboard_goal_hours_v1'
+    };
+
+    const VALID_COLORS = new Set(['yellow', 'blue', 'green', 'rose', 'violet']);
+    const VALID_MEDIA_KINDS = new Set(['photo', 'gif']);
+    const VALID_STYLES = new Set(['cork', 'architect']);
+    const VALID_MODES = new Set(['light', 'dark']);
+    const VALID_LANGS = new Set(['fr', 'en']);
+    const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+    const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+    const safeGetItem = (key) => {
+        try {
+            return localStorage.getItem(key);
+        } catch {
+            return null;
+        }
+    };
+
+    const safeSetItem = (key, value) => {
+        try {
+            localStorage.setItem(key, value);
+        } catch {
+            // Storage blocked or quota exceeded
+        }
+    };
+
+    const safeRemoveItem = (key) => {
+        try {
+            localStorage.removeItem(key);
+        } catch {
+            // Storage blocked
+        }
+    };
+
+    const loadJSON = (key, fallback) => {
+        try {
+            const raw = safeGetItem(key);
+            return raw ? JSON.parse(raw) : fallback;
+        } catch {
+            return fallback;
+        }
+    };
+
+    const saveJSON = (key, value) => {
+        safeSetItem(key, JSON.stringify(value));
+    };
+
+    const getTodayKey = (dateObj = new Date()) => {
+        const y = dateObj.getFullYear();
+        const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+        const d = String(dateObj.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+    };
+
+    const formatDuration = (totalSeconds) => {
+        const safe = Math.max(0, Math.floor(totalSeconds));
+        const hours = Math.floor(safe / 3600);
+        const mins = Math.floor((safe % 3600) / 60);
+        return `${hours}h ${String(mins).padStart(2, '0')}m`;
+    };
+
+    const formatGoalLabel = (hours) => {
+        const val = Number(hours);
+        if (!Number.isFinite(val)) return '4h';
+        return Number.isInteger(val) ? `${val}h` : `${String(val).replace(/\.0$/, '')}h`;
+    };
+
+    const getGreetingKey = (hour = new Date().getHours()) => {
+        if (hour >= 5 && hour < 12) return 'greetingMorning';
+        if (hour >= 12 && hour < 18) return 'greetingAfternoon';
+        if (hour >= 18 && hour < 23) return 'greetingEvening';
+        return 'greetingNight';
+    };
+
+    const computeStableTilt = (id) => {
+        const str = String(id || 'note');
+        let hash = 0;
+        for (let i = 0; i < str.length; i++) {
+            hash = ((hash << 5) - hash) + str.charCodeAt(i);
+            hash |= 0;
+        }
+        const normalized = ((Math.abs(hash) % 360) - 180) / 100; // -1.8deg .. +1.8deg
+        return Math.abs(normalized) < 0.35 ? (normalized < 0 ? -0.55 : 0.55) : normalized;
+    };
+
+    const sanitizeGoalHours = (raw) => {
+        if (raw === null || raw === undefined || raw === '') return null;
+        const num = Number(raw);
+        if (!Number.isFinite(num) || num <= 0) return null;
+        const clamped = Math.max(0.5, Math.min(24, Math.round(num * 2) / 2));
+        return clamped;
+    };
+
+    const sanitizeHistory = (raw) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+        const clean = Object.create(null);
+        for (const [k, v] of Object.entries(raw)) {
+            if (FORBIDDEN_KEYS.has(k) || !ISO_DATE_RE.test(k)) continue;
+            const secs = Number(v);
+            if (!Number.isFinite(secs) || secs <= 0 || secs > 86400 * 7) continue;
+            clean[k] = Math.round(secs);
+        }
+        return Object.assign({}, clean);
+    };
+
+    const sanitizeNote = (raw, fallbackIndex = 0) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+        const id = typeof raw.id === 'string' && raw.id.trim()
+            ? raw.id.slice(0, 80)
+            : `note-${Date.now()}-${fallbackIndex}-${Math.random().toString(36).slice(2, 6)}`;
+        const priority = [1, 2, 3].includes(Number(raw.priority)) ? Number(raw.priority) : 2;
+        const color = VALID_COLORS.has(raw.color) ? raw.color : 'yellow';
+        const x = Number.isFinite(Number(raw.x)) ? Math.max(10, Math.min(2000, Math.round(Number(raw.x)))) : 40;
+        const y = Number.isFinite(Number(raw.y)) ? Math.max(10, Math.min(1250, Math.round(Number(raw.y)))) : 36;
+        const zIndex = Number.isFinite(Number(raw.zIndex)) ? Math.max(1, Math.min(100000, Math.round(Number(raw.zIndex)))) : 10;
+        const tilt = Number.isFinite(Number(raw.tilt))
+            ? Math.max(-2.5, Math.min(2.5, Number(raw.tilt)))
+            : computeStableTilt(id);
+
+        return {
+            id,
+            text: typeof raw.text === 'string' ? raw.text.slice(0, 4000) : '',
+            done: Boolean(raw.done),
+            color,
+            priority,
+            x,
+            y,
+            zIndex,
+            tilt
+        };
+    };
+
+    const sanitizeNotes = (raw) => {
+        if (!Array.isArray(raw)) return null;
+        const seen = new Set();
+        const result = [];
+        raw.slice(0, 500).forEach((item, idx) => {
+            const clean = sanitizeNote(item, idx);
+            if (!clean || FORBIDDEN_KEYS.has(clean.id) || seen.has(clean.id)) return;
+            seen.add(clean.id);
+            result.push(clean);
+        });
+        return result;
+    };
+
+    const sanitizeMediaItem = (raw, fallbackIndex = 0) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+        const id = typeof raw.id === 'string' && raw.id.trim()
+            ? raw.id.slice(0, 80)
+            : `media-${Date.now()}-${fallbackIndex}-${Math.random().toString(36).slice(2, 6)}`;
+        const kind = VALID_MEDIA_KINDS.has(raw.kind) ? raw.kind : 'photo';
+        const x = Number.isFinite(Number(raw.x)) ? Math.max(16, Math.min(2000, Math.round(Number(raw.x)))) : 80;
+        const y = Number.isFinite(Number(raw.y)) ? Math.max(16, Math.min(1250, Math.round(Number(raw.y)))) : 80;
+        const width = Number.isFinite(Number(raw.width)) ? Math.max(140, Math.min(520, Math.round(Number(raw.width)))) : (kind === 'gif' ? 240 : 220);
+        const zIndex = Number.isFinite(Number(raw.zIndex)) ? Math.max(1, Math.min(100000, Math.round(Number(raw.zIndex)))) : 10;
+        const tilt = Number.isFinite(Number(raw.tilt))
+            ? Math.max(-2.5, Math.min(2.5, Number(raw.tilt)))
+            : computeStableTilt(id);
+
+        return {
+            id,
+            kind,
+            x,
+            y,
+            width,
+            zIndex,
+            tilt,
+            caption: typeof raw.caption === 'string' ? raw.caption.slice(0, 140) : '',
+            paused: kind === 'gif' ? Boolean(raw.paused) : false
+        };
+    };
+
+    const MAX_MEDIA_ITEMS = 60;
+    const sanitizeMedia = (raw) => {
+        if (!Array.isArray(raw)) return null;
+        const seen = new Set();
+        const result = [];
+        raw.slice(0, MAX_MEDIA_ITEMS).forEach((item, idx) => {
+            const clean = sanitizeMediaItem(item, idx);
+            if (!clean || FORBIDDEN_KEYS.has(clean.id) || seen.has(clean.id)) return;
+            seen.add(clean.id);
+            result.push(clean);
+        });
+        return result;
+    };
+
+    const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
+    const osDarkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
+    const getStoredMode = () => {
+        const val = safeGetItem(STORAGE_KEYS.theme);
+        return VALID_MODES.has(val) ? val : null;
+    };
+
+    const getStoredStyle = () => {
+        const val = safeGetItem(STORAGE_KEYS.style);
+        return VALID_STYLES.has(val) ? val : 'cork';
+    };
+
+    const getStoredLang = () => {
+        const val = safeGetItem(STORAGE_KEYS.lang);
+        return VALID_LANGS.has(val) ? val : 'fr';
+    };
+
+    const getStoredGoalHours = () => {
+        const parsed = sanitizeGoalHours(safeGetItem(STORAGE_KEYS.goal));
+        return parsed !== null ? parsed : 4;
+    };
+
+    const getSystemMode = () => (osDarkQuery.matches ? 'dark' : 'light');
+    const getEffectiveMode = () => getStoredMode() || getSystemMode();
+
+    const loadedNotes = loadJSON(STORAGE_KEYS.notes, null);
+    const loadedMedia = loadJSON(STORAGE_KEYS.media, []);
+    const loadedHistory = loadJSON(STORAGE_KEYS.history, {});
+
+    const state = {
+        notes: Array.isArray(loadedNotes) ? (sanitizeNotes(loadedNotes) || []) : [],
+        media: Array.isArray(loadedMedia) ? (sanitizeMedia(loadedMedia) || []) : [],
+        hasStoredNotes: Array.isArray(loadedNotes),
+        history: sanitizeHistory(loadedHistory) || {},
+        mode: getEffectiveMode(),
+        visualTheme: getStoredStyle(),
+        theme: getEffectiveMode(),
+        lang: getStoredLang(),
+        dailyGoalHours: getStoredGoalHours(),
+        topZIndex: 10
+    };
+
+    const allZ = [
+        ...state.notes.map(n => n.zIndex || 1),
+        ...state.media.map(m => m.zIndex || 1)
+    ];
+    if (allZ.length > 0) {
+        state.topZIndex = Math.max(...allZ, 10);
+    }
+
+    const syncThemeUI = () => {
+        const storedMode = getStoredMode();
+        const effectiveMode = storedMode || getSystemMode();
+        const visualTheme = getStoredStyle();
+
+        state.mode = effectiveMode;
+        state.theme = effectiveMode;
+        state.visualTheme = visualTheme;
+
+        document.documentElement.dataset.theme = visualTheme;
+        document.documentElement.dataset.mode = effectiveMode;
+
+        if (colorSchemeMeta) {
+            colorSchemeMeta.content = storedMode || 'light dark';
+        }
+
+        document.getElementById('icon-moon')?.classList.toggle('hidden', effectiveMode === 'dark');
+        document.getElementById('icon-sun')?.classList.toggle('hidden', effectiveMode !== 'dark');
+
+        document.querySelectorAll('[data-theme-choice]').forEach((btn) => {
+            const active = btn.dataset.themeChoice === visualTheme;
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-pressed', String(active));
+        });
+    };
+
+    const refreshHeaderMeta = () => {
+        const greetingLabel = document.getElementById('greeting-label');
+        if (greetingLabel) {
+            const key = getGreetingKey();
+            greetingLabel.textContent = WorkApp.i18n ? WorkApp.i18n.t(key) : 'Bonjour';
+        }
+
+        const dateLabel = document.getElementById('current-date-label');
+        if (dateLabel) {
+            const locale = WorkApp.i18n ? WorkApp.i18n.getLocale() : 'fr-FR';
+            dateLabel.textContent = new Date().toLocaleDateString(locale, {
+                weekday: 'long',
+                day: 'numeric',
+                month: 'long'
+            });
+        }
+    };
+
+    const store = {
+        state,
+        STORAGE_KEYS,
+        VALID_COLORS,
+        MAX_MEDIA_ITEMS,
+        getTodayKey,
+        formatDuration,
+        formatGoalLabel,
+        computeStableTilt,
+        sanitizeGoalHours,
+        sanitizeHistory,
+        sanitizeNotes,
+        sanitizeMedia,
+        refreshHeaderMeta,
+
+        saveNotes() {
+            state.hasStoredNotes = true;
+            saveJSON(STORAGE_KEYS.notes, state.notes);
+        },
+
+        saveMedia() {
+            saveJSON(STORAGE_KEYS.media, state.media);
+        },
+
+        saveHistory() {
+            saveJSON(STORAGE_KEYS.history, state.history);
+            WorkApp.history?.refreshHeaderTotal();
+        },
+
+        addWorkSeconds(seconds, dateKey = getTodayKey()) {
+            if (!seconds || seconds <= 0) return;
+            state.history[dateKey] = (state.history[dateKey] || 0) + seconds;
+            this.saveHistory();
+        },
+
+        setWorkMinutes(minutesDelta, dateKey = getTodayKey()) {
+            const current = state.history[dateKey] || 0;
+            const next = Math.max(0, current + Math.round(minutesDelta * 60));
+            if (next === 0) {
+                delete state.history[dateKey];
+            } else {
+                state.history[dateKey] = next;
+            }
+            this.saveHistory();
+        },
+
+        setVisualTheme(theme) {
+            const next = VALID_STYLES.has(theme) ? theme : 'cork';
+            safeSetItem(STORAGE_KEYS.style, next);
+            syncThemeUI();
+        },
+
+        setMode(mode) {
+            if (!VALID_MODES.has(mode)) return;
+            safeSetItem(STORAGE_KEYS.theme, mode);
+            syncThemeUI();
+        },
+
+        toggleTheme() {
+            const current = getEffectiveMode();
+            const target = current === 'dark' ? 'light' : 'dark';
+            if (target === getSystemMode()) {
+                safeRemoveItem(STORAGE_KEYS.theme);
+            } else {
+                safeSetItem(STORAGE_KEYS.theme, target);
+            }
+            syncThemeUI();
+        },
+
+        setLanguage(lang) {
+            const next = VALID_LANGS.has(lang) ? lang : 'fr';
+            state.lang = next;
+            safeSetItem(STORAGE_KEYS.lang, next);
+            WorkApp.i18n?.applyAll();
+        },
+
+        setDailyGoalHours(hours) {
+            const clean = sanitizeGoalHours(hours);
+            if (clean === null) return false;
+            state.dailyGoalHours = clean;
+            safeSetItem(STORAGE_KEYS.goal, String(clean));
+            WorkApp.history?.renderHistoryModal();
+            return true;
+        },
+
+        buildFullBackup() {
+            return {
+                app: 'FocusBoard',
+                version: 3,
+                exportedAt: new Date().toISOString(),
+                history: state.history,
+                notes: state.notes,
+                media: state.media,
+                settings: {
+                    dailyGoalHours: state.dailyGoalHours,
+                    theme: state.visualTheme,
+                    mode: state.mode,
+                    lang: state.lang
+                }
+            };
+        },
+
+        async buildFullBackupAsync() {
+            const payload = this.buildFullBackup();
+            const mediaBlobs = {};
+            const ms = WorkApp.mediaStore;
+            if (ms && state.media.length > 0) {
+                for (const item of state.media) {
+                    const blob = await ms.getBlob(item.id);
+                    if (blob) {
+                        const dataUrl = await ms.blobToDataUrl(blob);
+                        if (dataUrl) mediaBlobs[item.id] = dataUrl;
+                    }
+                }
+            }
+            payload.mediaBlobs = mediaBlobs;
+            return payload;
+        },
+
+        async restoreFullBackupAsync(parsed) {
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                return { ok: false, errorKey: 'importErrInvalid' };
+            }
+
+            const hasHistory = parsed.history !== undefined;
+            const hasNotes = parsed.notes !== undefined;
+            const hasMedia = parsed.media !== undefined;
+            const hasSettings = parsed.settings && typeof parsed.settings === 'object' && !Array.isArray(parsed.settings);
+
+            const cleanHistory = hasHistory ? sanitizeHistory(parsed.history) : null;
+            const cleanNotes = hasNotes ? sanitizeNotes(parsed.notes) : null;
+            const cleanMedia = hasMedia ? sanitizeMedia(parsed.media) : null;
+
+            if (hasHistory && cleanHistory === null) {
+                return { ok: false, errorKey: 'importErrHistory' };
+            }
+            if (hasNotes && cleanNotes === null) {
+                return { ok: false, errorKey: 'importErrNotes' };
+            }
+            if (cleanHistory === null && cleanNotes === null && cleanMedia === null && !hasSettings) {
+                return { ok: false, errorKey: 'importErrEmpty' };
+            }
+
+            if (cleanHistory !== null) {
+                state.history = cleanHistory;
+                this.saveHistory();
+            }
+
+            if (cleanNotes !== null) {
+                state.notes = cleanNotes;
+                this.saveNotes();
+            }
+
+            if (cleanMedia !== null) {
+                const ms = WorkApp.mediaStore;
+                const rawBlobs = (parsed.mediaBlobs && typeof parsed.mediaBlobs === 'object' && !Array.isArray(parsed.mediaBlobs))
+                    ? parsed.mediaBlobs
+                    : {};
+                const restoredMedia = [];
+                const validIds = new Set();
+
+                for (const item of cleanMedia) {
+                    if (FORBIDDEN_KEYS.has(item.id)) continue;
+                    const dataUrl = Object.prototype.hasOwnProperty.call(rawBlobs, item.id) ? rawBlobs[item.id] : null;
+                    if (ms && dataUrl) {
+                        const blob = ms.dataUrlToBlob(dataUrl);
+                        if (blob) {
+                            await ms.putBlob(item.id, blob);
+                            restoredMedia.push(item);
+                            validIds.add(item.id);
+                        }
+                    } else if (ms && (await ms.getBlob(item.id))) {
+                        restoredMedia.push(item);
+                        validIds.add(item.id);
+                    }
+                }
+
+                state.media = restoredMedia;
+                this.saveMedia();
+                if (ms) await ms.pruneOrphans(validIds);
+            }
+
+            const allZ = [
+                ...state.notes.map(n => n.zIndex || 1),
+                ...state.media.map(m => m.zIndex || 1)
+            ];
+            state.topZIndex = allZ.length > 0 ? Math.max(...allZ, 10) : 10;
+
+            if (hasSettings) {
+                const s = parsed.settings;
+                if (s.dailyGoalHours !== undefined) {
+                    const cleanGoal = sanitizeGoalHours(s.dailyGoalHours);
+                    if (cleanGoal !== null) {
+                        state.dailyGoalHours = cleanGoal;
+                        safeSetItem(STORAGE_KEYS.goal, String(cleanGoal));
+                    }
+                }
+                if (VALID_STYLES.has(s.theme)) {
+                    safeSetItem(STORAGE_KEYS.style, s.theme);
+                }
+                if (VALID_MODES.has(s.mode)) {
+                    safeSetItem(STORAGE_KEYS.theme, s.mode);
+                }
+                syncThemeUI();
+                if (VALID_LANGS.has(s.lang)) {
+                    state.lang = s.lang;
+                    safeSetItem(STORAGE_KEYS.lang, s.lang);
+                }
+            }
+
+            WorkApp.whiteboard?.syncFromStore();
+            WorkApp.i18n?.applyAll();
+            WorkApp.history?.renderHistoryModal();
+
+            return {
+                ok: true,
+                notesCount: state.notes.length,
+                mediaCount: state.media.length,
+                daysCount: Object.keys(state.history).length
+            };
+        }
+    };
+
+    syncThemeUI();
+    document.documentElement.lang = state.lang;
+    refreshHeaderMeta();
+
+    document.getElementById('btn-theme-toggle')?.addEventListener('click', () => {
+        store.toggleTheme();
+    });
+
+    document.querySelectorAll('[data-theme-choice]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            store.setVisualTheme(btn.dataset.themeChoice);
+        });
+    });
+
+    osDarkQuery.addEventListener?.('change', () => {
+        if (!getStoredMode()) syncThemeUI();
+    });
+
+    window.addEventListener('storage', (e) => {
+        if (e.key === STORAGE_KEYS.theme || e.key === STORAGE_KEYS.style) {
+            syncThemeUI();
+        }
+        if (e.key === STORAGE_KEYS.lang) {
+            state.lang = getStoredLang();
+            WorkApp.i18n?.applyAll();
+        }
+        if (e.key === STORAGE_KEYS.goal) {
+            state.dailyGoalHours = getStoredGoalHours();
+            WorkApp.history?.renderHistoryModal();
+            WorkApp.settings?.refreshLanguage();
+        }
+    });
+
+    WorkApp.store = store;
+})();

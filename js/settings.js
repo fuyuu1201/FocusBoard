@@ -1,0 +1,153 @@
+(() => {
+    const { store, i18n } = WorkApp;
+    const { state, getTodayKey } = store;
+    const t = (key, vars) => (i18n ? i18n.t(key, vars) : key);
+
+    const modal = document.getElementById('settings-modal');
+    const btnOpen = document.getElementById('btn-open-settings');
+    const btnClose = document.getElementById('btn-close-settings');
+    const goalInput = document.getElementById('setting-daily-goal');
+    const btnExport = document.getElementById('btn-export-data');
+    const importInput = document.getElementById('import-data-input');
+    const feedbackEl = document.getElementById('settings-feedback');
+
+    let lastFeedback = null; // { key, vars, kind }
+
+    const showFeedback = (key, kind = 'error', vars = null) => {
+        lastFeedback = { key, vars, kind };
+        if (!feedbackEl) return;
+        feedbackEl.textContent = t(key, vars);
+        feedbackEl.classList.remove('hidden', 'is-error', 'is-success');
+        feedbackEl.classList.add(kind === 'success' ? 'is-success' : 'is-error');
+    };
+
+    const clearFeedback = () => {
+        lastFeedback = null;
+        if (!feedbackEl) return;
+        feedbackEl.textContent = '';
+        feedbackEl.classList.add('hidden');
+        feedbackEl.classList.remove('is-error', 'is-success');
+    };
+
+    const syncControls = () => {
+        document.querySelectorAll('[data-lang-choice]').forEach((btn) => {
+            const active = btn.dataset.langChoice === state.lang;
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-pressed', String(active));
+        });
+        if (goalInput && goalInput !== document.activeElement) {
+            goalInput.value = String(state.dailyGoalHours || 4);
+        }
+        if (lastFeedback && feedbackEl && !feedbackEl.classList.contains('hidden')) {
+            feedbackEl.textContent = t(lastFeedback.key, lastFeedback.vars);
+        }
+    };
+
+    btnOpen?.addEventListener('click', () => {
+        clearFeedback();
+        syncControls();
+        if (typeof modal.showModal === 'function') {
+            modal.showModal();
+            modal.querySelector('.modal-card')?.focus({ preventScroll: true });
+        } else {
+            modal.setAttribute('open', '');
+        }
+    });
+
+    btnClose?.addEventListener('click', () => {
+        if (typeof modal.close === 'function') {
+            modal.close();
+        } else {
+            modal.removeAttribute('open');
+        }
+    });
+
+    // Fallback Safari pour closedby="any"
+    if (modal && !('closedBy' in HTMLDialogElement.prototype)) {
+        const outside = (e) => {
+            const r = modal.getBoundingClientRect();
+            return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        };
+        let pressedOutside = false;
+        modal.addEventListener('pointerdown', (e) => {
+            pressedOutside = outside(e);
+        });
+        modal.addEventListener('pointerup', (e) => {
+            if (pressedOutside && outside(e)) modal.close();
+        });
+    }
+
+    document.querySelectorAll('[data-lang-choice]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            store.setLanguage(btn.dataset.langChoice);
+            syncControls();
+        });
+    });
+
+    goalInput?.addEventListener('change', () => {
+        const ok = store.setDailyGoalHours(goalInput.value);
+        if (ok) {
+            goalInput.value = String(state.dailyGoalHours);
+        } else {
+            goalInput.value = String(state.dailyGoalHours || 4);
+        }
+    });
+
+    btnExport?.addEventListener('click', async () => {
+        const payload = await store.buildFullBackupAsync();
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `focusboard-backup-${getTodayKey()}.json`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    const MAX_JSON_BYTES = 30 * 1024 * 1024; // 30 MB import guard
+
+    importInput?.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        importInput.value = '';
+        if (!file) return;
+
+        if (file.size > MAX_JSON_BYTES) {
+            showFeedback('importErrTooLarge', 'error');
+            return;
+        }
+
+        const reader = new FileReader();
+        reader.onload = async (ev) => {
+            try {
+                const parsed = JSON.parse(String(ev.target.result || ''));
+                const res = await store.restoreFullBackupAsync(parsed);
+                if (!res.ok) {
+                    showFeedback(res.errorKey, 'error');
+                    return;
+                }
+                syncControls();
+                showFeedback('importSuccess', 'success', {
+                    notes: res.notesCount,
+                    media: res.mediaCount,
+                    days: res.daysCount
+                });
+            } catch {
+                showFeedback('importErrParse', 'error');
+            }
+        };
+        reader.onerror = () => {
+            showFeedback('importErrRead', 'error');
+        };
+        reader.readAsText(file);
+    });
+
+    WorkApp.settings = {
+        refreshLanguage() {
+            syncControls();
+        }
+    };
+
+    // Applique la langue sauvegardée sur toute l'interface une fois tous les modules chargés
+    i18n?.applyAll();
+    syncControls();
+})();
