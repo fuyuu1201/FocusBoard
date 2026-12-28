@@ -81,6 +81,22 @@ function buildFirebaseMockRoutes(options = {}) {
             window.__fbMock.authListeners.forEach((cb) => cb(null));
             return Promise.resolve();
         }
+        export function reauthenticateWithPopup(user, provider) {
+            window.__fbMock.reauthCalls += 1;
+            window.__fbMock.reauthProviders.push(provider?.providerId || '');
+            return Promise.resolve({ user });
+        }
+        export function deleteUser(user) {
+            if (window.__fbMock.nextDeleteUserError) {
+                const err = new Error('Delete user error');
+                err.code = window.__fbMock.nextDeleteUserError;
+                window.__fbMock.nextDeleteUserError = null;
+                return Promise.reject(err);
+            }
+            window.__fbMock.deletedUsers += 1;
+            window.__fbMock.currentUser = null;
+            return Promise.resolve();
+        }
     `;
 
     const firestoreStub = `
@@ -127,6 +143,13 @@ function buildFirebaseMockRoutes(options = {}) {
             window.__fbMock.remoteDoc = JSON.parse(JSON.stringify(data));
             return Promise.resolve();
         }
+        export function deleteDoc(ref) {
+            window.__fbMock.deletedPaths.push(ref.path);
+            if (ref.path.endsWith('/focusboard')) {
+                window.__fbMock.remoteDoc = null;
+            }
+            return Promise.resolve();
+        }
     `;
 
     async function install(page) {
@@ -139,12 +162,17 @@ function buildFirebaseMockRoutes(options = {}) {
                 reads: 0,
                 lastReadPath: null,
                 writes: [],
+                deletedPaths: [],
+                deletedUsers: 0,
+                reauthCalls: 0,
+                reauthProviders: [],
                 signInCalls: [],
                 signOutCalls: 0,
                 fetchSignInMethodsCalls: 0,
                 nextSignInError: null,
                 nextGetDocError: null,
                 nextSetDocError: null,
+                nextDeleteUserError: null,
                 holdGetDoc: false,
                 releaseGetDoc: null,
                 skipAuthRefireOnSameUid: false
@@ -171,6 +199,14 @@ function buildFirebaseMockRoutes(options = {}) {
     }
 
     return { install, stateRef };
+}
+
+async function setupVaultIfNeeded(page, passphrase = 'FocusBoard-Vault-2026!') {
+    const setupForm = page.locator('#cloud-e2ee-setup-form');
+    await expect(setupForm).toBeVisible();
+    await page.locator('#cloud-e2ee-setup-pass').fill(passphrase);
+    await page.locator('#btn-cloud-e2ee-setup-submit').click();
+    await expect(page.locator('#cloud-status-text')).toHaveText(/Synced|Synchronisé/);
 }
 
 test.describe('Cloud Sync', () => {
@@ -515,12 +551,12 @@ test.describe('Cloud Sync', () => {
         const methodsCalls = await page.evaluate(() => window.__fbMock.fetchSignInMethodsCalls);
         expect(methodsCalls).toBe(0);
 
-        // Sign in with Google -> merges remote Mac doc into local state
+        // Sign in with Google -> legacy v1 remote doc triggers one-time E2EE passphrase setup
         await page.locator('#btn-cloud-google').click();
         await expect(page.locator('#cloud-signed-in')).toBeVisible();
         await expect(page.locator('#cloud-user-email')).toHaveText('student@example.com');
         await expect(page.locator('#cloud-provider-badge')).toHaveText('Google');
-        await expect(page.locator('#cloud-status-text')).toHaveText('Synced');
+        await setupVaultIfNeeded(page);
 
         await expect(page.locator('html')).toHaveAttribute('lang', 'en');
         await expect(page.locator('html')).toHaveAttribute('data-theme', 'architect');
@@ -534,20 +570,44 @@ test.describe('Cloud Sync', () => {
         await expect(page.locator('.post-it')).toHaveCount(1);
         await expect(page.locator('.post-it textarea').first()).toHaveValue('Synced from Mac');
 
-        // Edit note -> triggers debounced setDoc (2.5s)
+        // Edit note -> triggers debounced encrypted setDoc (2.5s); zero plaintext in Firestore!
         const writesBefore = await page.evaluate(() => window.__fbMock.writes.length);
         await page.locator('.post-it textarea').first().fill('Edited on iPad');
         await expect.poll(() => page.evaluate(() => window.__fbMock.writes.length), { timeout: 6000 }).toBeGreaterThan(writesBefore);
-        const lastWrite = await page.evaluate(() => window.__fbMock.writes.at(-1));
-        expect(lastWrite.path).toBe('users/uid-test-123/apps/focusboard');
-        expect(lastWrite.data.notes[0].text).toBe('Edited on iPad');
+        const lastWriteCheck = await page.evaluate(async () => {
+            const w = window.__fbMock.writes.at(-1);
+            const rawJson = JSON.stringify(w.data);
+            const vault = await window.WorkApp.cloudCrypto.loadLocalVault('uid-test-123');
+            const dec = await window.WorkApp.cloudCrypto.decryptEnvelope('uid-test-123', vault, w.data);
+            return {
+                path: w.path,
+                encrypted: w.data.encrypted,
+                schemaVersion: w.data.schemaVersion,
+                leaksPlaintext: rawJson.includes('Edited on iPad') || rawJson.includes('Synced from Mac'),
+                decryptedNoteText: dec.notes[0]?.text
+            };
+        });
+        expect(lastWriteCheck.path).toBe('users/uid-test-123/apps/focusboard');
+        expect(lastWriteCheck.encrypted).toBe(true);
+        expect(lastWriteCheck.schemaVersion).toBe(2);
+        expect(lastWriteCheck.leaksPlaintext).toBe(false);
+        expect(lastWriteCheck.decryptedNoteText).toBe('Edited on iPad');
 
-        // Oversized (> 800 KB) payload guard blocks write without crashing
+        // Oversized (> 800 KB encrypted envelope) payload guard blocks write without crashing
         await page.evaluate(async () => {
-            const bigText = 'A'.repeat(3900);
-            window.WorkApp.store.state.notes = Array.from({ length: 230 }, (_, i) => ({
+            // Incompressible pseudo-random ASCII bytes so gzip cannot shrink under 800 KB
+            const makeNoise = (seed, len) => {
+                let s = seed >>> 0;
+                let out = '';
+                for (let i = 0; i < len; i++) {
+                    s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+                    out += String.fromCharCode(33 + (s % 90));
+                }
+                return out;
+            };
+            window.WorkApp.store.state.notes = Array.from({ length: 260 }, (_, i) => ({
                 id: `huge-${i}`,
-                text: bigText,
+                text: makeNoise(i + 1, 3800),
                 done: false,
                 color: 'yellow',
                 priority: 2,
@@ -564,17 +624,19 @@ test.describe('Cloud Sync', () => {
         await expect(page.locator('#cloud-status-badge')).toHaveClass(/is-error/);
         await expect(page.locator('#cloud-feedback')).toContainText('800 KB');
 
-        // Sign out clears sync flag and NEVER deletes local data
+        // Sign out clears sync flag and IDB key, and NEVER deletes local data
         await page.locator('#btn-cloud-signout').click();
         await expect(page.locator('#cloud-signed-out')).toBeVisible();
-        const postSignOut = await page.evaluate(() => ({
+        const postSignOut = await page.evaluate(async () => ({
             syncFlag: localStorage.getItem('focusboard_cloud_sync_enabled_v1'),
             noteCount: window.WorkApp.store.state.notes.length,
-            todaySeconds: window.WorkApp.store.state.history[Object.keys(window.WorkApp.store.state.history)[0]]
+            todaySeconds: window.WorkApp.store.state.history[Object.keys(window.WorkApp.store.state.history)[0]],
+            localVaultCleared: (await window.WorkApp.cloudCrypto.loadLocalVault('uid-test-123')) === null
         }));
         expect(postSignOut.syncFlag).toBeNull();
-        expect(postSignOut.noteCount).toBe(230);
+        expect(postSignOut.noteCount).toBe(260);
         expect(postSignOut.todaySeconds).toBe(5400);
+        expect(postSignOut.localVaultCleared).toBe(true);
 
         const health = await mon.assertClean();
         expect(health.pageErrors).toEqual([]);
@@ -668,7 +730,7 @@ test.describe('Cloud Sync', () => {
         await page.locator('#btn-open-settings').click();
         await expect.poll(() => page.evaluate(() => window.__fbMock.config?.projectId)).toBe('fuyuu-study-sync');
         await page.locator('#btn-cloud-google').click();
-        await expect(page.locator('#cloud-status-text')).toHaveText(/Synced|Synchronisé/);
+        await setupVaultIfNeeded(page);
 
         // 1. Timer ticks (default 2-min throttle) must NOT fire a setDoc after 3s
         const writesAfterSignIn = await page.evaluate(() => window.__fbMock.writes.length);
@@ -802,7 +864,7 @@ test.describe('Cloud Sync', () => {
         // Explicit click on Google Sign-In opts in & syncs even though onAuthStateChanged does NOT re-fire for same UID
         await page.locator('#btn-cloud-google').click();
         await expect(page.locator('#cloud-signed-in')).toBeVisible();
-        await expect(page.locator('#cloud-status-text')).toHaveText('Synced');
+        await setupVaultIfNeeded(page);
         const afterOptIn = await page.evaluate(() => ({
             reads: window.__fbMock.reads,
             flag: localStorage.getItem('focusboard_cloud_sync_enabled_v1'),
@@ -840,6 +902,7 @@ test.describe('Cloud Sync', () => {
         await expect.poll(() => page.evaluate(() => window.__fbMock.config?.projectId)).toBe('fuyuu-study-sync');
         await page.locator('#btn-cloud-google').click();
         await expect(page.locator('#cloud-signed-in')).toBeVisible();
+        await setupVaultIfNeeded(page);
 
         const writesBefore = await page.evaluate(() => window.__fbMock.writes.length);
         // Schedule a pending write, then simulate sibling app calling signOut()
@@ -904,22 +967,24 @@ test.describe('Cloud Sync', () => {
         await page.locator('#btn-open-settings').click();
         await expect.poll(() => page.evaluate(() => window.__fbMock.config?.projectId)).toBe('fuyuu-study-sync');
         await page.locator('#btn-cloud-google').click();
-        await expect(page.locator('#cloud-status-text')).toHaveText(/Synced|Synchronisé/);
+        await setupVaultIfNeeded(page);
         await page.keyboard.press('Escape');
 
-        // Focus note textarea with caret at index 5 and prepare a remote doc with a new note + updated remote text for focus-note
+        // Focus note textarea with caret at index 5 and prepare an encrypted remote doc with a new note + updated remote text for focus-note
         const textarea = page.locator('.post-it[data-id="focus-note"] textarea');
         await textarea.focus();
         await textarea.evaluate((el) => el.setSelectionRange(5, 5));
 
-        await page.evaluate(() => {
-            window.__fbMock.remoteDoc = {
-                ...window.__fbMock.remoteDoc,
+        await page.evaluate(async () => {
+            const vault = await window.WorkApp.cloudCrypto.loadLocalVault('uid-test-123');
+            const plain = {
+                ...window.WorkApp.cloudSync.buildLocalPayload(),
                 notes: [
                     { id: 'focus-note', text: 'REMOTE OVERWRITE ATTEMPT', done: false, color: 'yellow', priority: 2, x: 40, y: 40, zIndex: 10, tilt: 0, createdAt: Date.now() - 5000, updatedAt: Date.now() + 1000 },
                     { id: 'second-remote', text: 'Arrived in background', done: false, color: 'green', priority: 1, x: 300, y: 60, zIndex: 12, tilt: 0, createdAt: Date.now() - 1000, updatedAt: Date.now() }
                 ]
             };
+            window.__fbMock.remoteDoc = await window.WorkApp.cloudCrypto.encryptPayload('uid-test-123', vault, plain);
         });
 
         await page.evaluate(() => window.WorkApp.cloudSync.syncNow('focus'));
@@ -1066,7 +1131,7 @@ test.describe('Cloud Sync', () => {
         await page.locator('#btn-open-settings').click();
         await expect.poll(() => page.evaluate(() => window.__fbMock.config?.projectId)).toBe('fuyuu-study-sync');
         await page.locator('#btn-cloud-google').click();
-        await expect(page.locator('#cloud-status-text')).toHaveText(/Synced|Synchronisé/);
+        await setupVaultIfNeeded(page);
 
         const countsBefore = await page.evaluate(() => ({
             reads: window.__fbMock.reads,
@@ -1093,12 +1158,20 @@ test.describe('Cloud Sync', () => {
         });
         await expect.poll(() => page.evaluate(() => window.__fbMock.writes.length)).toBe(countsAfter.writes + 1);
 
-        // M8: background >800 KB failure surfaces visible toast outside Settings
+        // M8: background >800 KB encrypted envelope failure surfaces visible toast outside Settings
         await page.evaluate(async () => {
-            const bigText = 'B'.repeat(3900);
-            window.WorkApp.store.state.notes = Array.from({ length: 230 }, (_, i) => ({
+            const makeNoise = (seed, len) => {
+                let s = seed >>> 0;
+                let out = '';
+                for (let i = 0; i < len; i++) {
+                    s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+                    out += String.fromCharCode(33 + (s % 90));
+                }
+                return out;
+            };
+            window.WorkApp.store.state.notes = Array.from({ length: 260 }, (_, i) => ({
                 id: `bg-huge-${i}`,
-                text: bigText,
+                text: makeNoise(i + 101, 3800),
                 done: false,
                 color: 'yellow',
                 priority: 2,
@@ -1128,7 +1201,7 @@ test.describe('Cloud Sync', () => {
         await page.locator('#btn-open-settings').click();
         await expect.poll(() => page.evaluate(() => window.__fbMock.config?.projectId)).toBe('fuyuu-study-sync');
         await page.locator('#btn-cloud-google').click();
-        await expect(page.locator('#cloud-status-text')).toHaveText(/Synced|Synchronisé/);
+        await setupVaultIfNeeded(page);
 
         // S2: schedule a 2.5s push, then immediately syncNow(), then wait past debounce
         const writesAfterSync = await page.evaluate(async () => {
@@ -1203,6 +1276,140 @@ test.describe('Cloud Sync', () => {
         expect(mediaCheck.readBackType).toBe('image/png');
         expect(mediaCheck.bytesMatch).toBe(true);
         expect(mediaCheck.legacyReadOk).toBe(true);
+
+        const health = await mon.assertClean();
+        expect(health.pageErrors).toEqual([]);
+        expect(health.cspViolations).toEqual([]);
+    });
+
+    test('E2EE full lifecycle: autofill semantics, recovery key, reset, and GDPR delete (per-app + account with re-auth)', async ({ page }) => {
+        const mon = attachStrictMonitors(page);
+        const mock = buildFirebaseMockRoutes();
+        await mock.install(page);
+
+        await page.goto('/');
+        await page.locator('#btn-add-note').click();
+        await page.locator('.post-it').last().locator('textarea').fill('Top secret study note');
+
+        await page.locator('#btn-open-settings').click();
+        await expect.poll(() => page.evaluate(() => window.__fbMock.config?.projectId)).toBe('fuyuu-study-sync');
+        await page.locator('#btn-cloud-google').click();
+        await expect(page.locator('#cloud-e2ee-setup-form')).toBeVisible();
+
+        // 1. Verify password-manager autofill attributes & Show/Hide toggle
+        const autofillMeta = await page.evaluate(() => {
+            const form = document.getElementById('cloud-e2ee-setup-form');
+            const user = document.getElementById('cloud-e2ee-setup-username');
+            const pass = document.getElementById('cloud-e2ee-setup-pass');
+            const unlockUser = document.getElementById('cloud-e2ee-unlock-username');
+            const unlockPass = document.getElementById('cloud-e2ee-unlock-pass');
+            return {
+                method: form?.getAttribute('method'),
+                userAuto: user?.getAttribute('autocomplete'),
+                userVal: user?.value,
+                passAuto: pass?.getAttribute('autocomplete'),
+                unlockUserAuto: unlockUser?.getAttribute('autocomplete'),
+                unlockPassAuto: unlockPass?.getAttribute('autocomplete')
+            };
+        });
+        expect(autofillMeta.method).toBe('post');
+        expect(autofillMeta.userAuto).toBe('username');
+        expect(autofillMeta.userVal).toBe('FocusBoard — student@example.com');
+        expect(autofillMeta.passAuto).toBe('new-password');
+        expect(autofillMeta.unlockUserAuto).toBe('username');
+        expect(autofillMeta.unlockPassAuto).toBe('current-password');
+
+        const toggleBtn = page.locator('#cloud-e2ee-setup-form .cloud-e2ee-toggle-pass');
+        await toggleBtn.click();
+        await expect(page.locator('#cloud-e2ee-setup-pass')).toHaveAttribute('type', 'text');
+        await expect(toggleBtn).toHaveAttribute('aria-pressed', 'true');
+        await toggleBtn.click();
+        await expect(page.locator('#cloud-e2ee-setup-pass')).toHaveAttribute('type', 'password');
+
+        // 2. Setup vault & capture one-time Recovery Key
+        await page.locator('#cloud-e2ee-setup-pass').fill('MyFirstPass!2026');
+        await page.locator('#btn-cloud-e2ee-setup-submit').click();
+        await expect(page.locator('#cloud-e2ee-recovery-card')).toBeVisible();
+        await expect(page.locator('#cloud-status-text')).toHaveText(/Synced|Synchronisé/);
+        const recoveryKey = (await page.locator('#cloud-e2ee-rk-value').textContent()).trim();
+        expect(recoveryKey).toMatch(/^[A-Z0-9]{4}(-[A-Z0-9]{4}){5}$/);
+        await page.locator('#btn-cloud-e2ee-rk-done').click();
+        await expect(page.locator('#cloud-e2ee-recovery-card')).toBeHidden();
+
+        // Verify Firestore doc is ciphertext only
+        const remoteCipher = await page.evaluate(() => JSON.stringify(window.__fbMock.remoteDoc));
+        expect(remoteCipher).not.toContain('Top secret study note');
+        expect(remoteCipher).toContain('"encrypted":true');
+
+        // 3. Sign out (clears IDB key), sign in again -> requires passphrase unlock
+        await page.locator('#btn-cloud-signout').click();
+        await expect(page.locator('#cloud-signed-out')).toBeVisible();
+        await page.locator('#btn-cloud-google').click();
+        await expect(page.locator('#cloud-e2ee-unlock-form')).toBeVisible();
+
+        // Wrong passphrase -> rejected without modifying remote doc
+        const writesBeforeBad = await page.evaluate(() => window.__fbMock.writes.length);
+        await page.locator('#cloud-e2ee-unlock-pass').fill('WrongPass-1234');
+        await page.locator('#btn-cloud-e2ee-unlock-submit').click();
+        await expect(page.locator('#cloud-e2ee-unlock-pass')).toHaveAttribute('aria-invalid', 'true');
+        expect(await page.evaluate(() => window.__fbMock.writes.length)).toBe(writesBeforeBad);
+
+        // 4. Recover with Recovery Key & set new passphrase
+        await page.locator('#btn-cloud-e2ee-use-recovery').click();
+        await expect(page.locator('#cloud-e2ee-recovery-form')).toBeVisible();
+        await page.locator('#cloud-e2ee-recovery-key-input').fill(recoveryKey);
+        await page.locator('#cloud-e2ee-recovery-new-pass').fill('NewRecovered!2026');
+        await page.locator('#btn-cloud-e2ee-recovery-submit').click();
+        await expect(page.locator('#cloud-status-text')).toHaveText(/Synced|Synchronisé/);
+
+        // Sign out & verify old passphrase fails while new passphrase unlocks
+        await page.locator('#btn-cloud-signout').click();
+        await page.locator('#btn-cloud-google').click();
+        await expect(page.locator('#cloud-e2ee-unlock-form')).toBeVisible();
+        await page.locator('#cloud-e2ee-unlock-pass').fill('MyFirstPass!2026');
+        await page.locator('#btn-cloud-e2ee-unlock-submit').click();
+        await expect(page.locator('#cloud-e2ee-unlock-pass')).toHaveAttribute('aria-invalid', 'true');
+        await page.locator('#cloud-e2ee-unlock-pass').fill('NewRecovered!2026');
+        await page.locator('#btn-cloud-e2ee-unlock-submit').click();
+        await expect(page.locator('#cloud-status-text')).toHaveText(/Synced|Synchronisé/);
+
+        // 5. GDPR Delete this app's cloud data
+        await page.locator('#cloud-danger-zone summary').click();
+        await page.locator('#btn-cloud-delete-data').click();
+        await page.locator('#btn-cloud-delete-data-yes').click();
+        await expect(page.locator('#cloud-signed-out')).toBeVisible();
+        const afterDataDel = await page.evaluate(() => ({
+            deletedPaths: window.__fbMock.deletedPaths,
+            noteCount: window.WorkApp.store.state.notes.length
+        }));
+        expect(afterDataDel.deletedPaths).toContain('users/uid-test-123/apps/focusboard');
+        expect(afterDataDel.noteCount).toBeGreaterThanOrEqual(1);
+
+        // 6. GDPR Delete entire account with auth/requires-recent-login -> re-auth retry
+        await page.locator('#btn-cloud-google').click();
+        await setupVaultIfNeeded(page, 'FinalPass!2026');
+        await page.evaluate(() => {
+            window.__fbMock.deletedPaths = [];
+            window.__fbMock.nextDeleteUserError = 'auth/requires-recent-login';
+        });
+        await page.locator('#cloud-danger-zone summary').click();
+        await page.locator('#btn-cloud-delete-account').click();
+        await page.locator('#btn-cloud-delete-account-yes').click();
+        await expect(page.locator('#btn-cloud-delete-reauth')).toBeVisible();
+        await page.locator('#btn-cloud-delete-reauth').click();
+        await expect(page.locator('#cloud-signed-out')).toBeVisible();
+
+        const afterAcctDel = await page.evaluate(() => ({
+            deletedPaths: window.__fbMock.deletedPaths,
+            deletedUsers: window.__fbMock.deletedUsers,
+            reauthCalls: window.__fbMock.reauthCalls,
+            noteCount: window.WorkApp.store.state.notes.length
+        }));
+        expect(afterAcctDel.deletedPaths).toContain('users/uid-test-123/apps/focusboard');
+        expect(afterAcctDel.deletedPaths).toContain('users/uid-test-123/apps/ankicreator');
+        expect(afterAcctDel.deletedUsers).toBe(1);
+        expect(afterAcctDel.reauthCalls).toBe(1);
+        expect(afterAcctDel.noteCount).toBeGreaterThanOrEqual(1);
 
         const health = await mon.assertClean();
         expect(health.pageErrors).toEqual([]);

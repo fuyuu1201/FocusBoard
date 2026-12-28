@@ -45,6 +45,7 @@ window.WorkApp = window.WorkApp || {};
 
     const t = (key, vars = null) => (WorkApp.i18n ? WorkApp.i18n.t(key, vars) : key);
     const isFileProtocol = () => window.location.protocol === 'file:';
+    const getCrypto = () => WorkApp.cloudCrypto;
 
     const saveJSONLocal = (key, value) => {
         safeSetItem(key, JSON.stringify(value));
@@ -383,7 +384,7 @@ window.WorkApp = window.WorkApp || {};
     let hasOptedIn = safeGetItem(SYNC_ENABLED_KEY) === '1';
     let isSigningIn = false;
     let pullInFlightPromise = null;
-    let syncStatus = 'idle'; // 'idle' | 'synced' | 'syncing' | 'offline' | 'error'
+    let syncStatus = 'idle'; // 'idle' | 'synced' | 'syncing' | 'offline' | 'locked' | 'error'
     let lastFeedback = null; // { key, vars, kind }
     let debounceTimerId = null;
     let scheduledPushAt = 0;
@@ -394,6 +395,15 @@ window.WorkApp = window.WorkApp || {};
     let isApplyingRemote = false;
     let lastPullAt = 0;
     let authUnsubscribe = null;
+    let vaultState = 'none'; // 'none' | 'needs-setup' | 'needs-unlock' | 'unlocked'
+    let activeVault = null;
+    let pendingRemoteEnvelope = null;
+    let pendingLegacyPayload = null;
+    let lastRecoveryKey = null;
+    let showRecoveryForm = false;
+    let showResetForm = false;
+    let pendingDeleteReauth = false;
+    let isVaultBusy = false;
 
     // UI elements
     const getEls = () => ({
@@ -408,13 +418,50 @@ window.WorkApp = window.WorkApp || {};
         providerBadge: document.getElementById('cloud-provider-badge'),
         statusBadge: document.getElementById('cloud-status-badge'),
         statusText: document.getElementById('cloud-status-text'),
-        feedbackEl: document.getElementById('cloud-feedback')
+        feedbackEl: document.getElementById('cloud-feedback'),
+        setupForm: document.getElementById('cloud-e2ee-setup-form'),
+        setupDesc: document.getElementById('cloud-e2ee-setup-desc'),
+        setupUsername: document.getElementById('cloud-e2ee-setup-username'),
+        setupPass: document.getElementById('cloud-e2ee-setup-pass'),
+        setupSubmit: document.getElementById('btn-cloud-e2ee-setup-submit'),
+        unlockForm: document.getElementById('cloud-e2ee-unlock-form'),
+        unlockUsername: document.getElementById('cloud-e2ee-unlock-username'),
+        unlockPass: document.getElementById('cloud-e2ee-unlock-pass'),
+        unlockSubmit: document.getElementById('btn-cloud-e2ee-unlock-submit'),
+        btnUseRecovery: document.getElementById('btn-cloud-e2ee-use-recovery'),
+        btnResetTrigger: document.getElementById('btn-cloud-e2ee-reset-trigger'),
+        recoveryForm: document.getElementById('cloud-e2ee-recovery-form'),
+        recoveryUsername: document.getElementById('cloud-e2ee-recovery-username'),
+        recoveryKeyInput: document.getElementById('cloud-e2ee-recovery-key-input'),
+        recoveryNewPass: document.getElementById('cloud-e2ee-recovery-new-pass'),
+        recoverySubmit: document.getElementById('btn-cloud-e2ee-recovery-submit'),
+        recoveryCancel: document.getElementById('btn-cloud-e2ee-recovery-cancel'),
+        resetForm: document.getElementById('cloud-e2ee-reset-form'),
+        resetUsername: document.getElementById('cloud-e2ee-reset-username'),
+        resetNewPass: document.getElementById('cloud-e2ee-reset-new-pass'),
+        resetSubmit: document.getElementById('btn-cloud-e2ee-reset-submit'),
+        resetCancel: document.getElementById('btn-cloud-e2ee-reset-cancel'),
+        recoveryCard: document.getElementById('cloud-e2ee-recovery-card'),
+        recoveryCode: document.getElementById('cloud-e2ee-rk-value'),
+        btnRkCopy: document.getElementById('btn-cloud-e2ee-rk-copy'),
+        btnRkDownload: document.getElementById('btn-cloud-e2ee-rk-download'),
+        btnRkDone: document.getElementById('btn-cloud-e2ee-rk-done'),
+        btnDeleteData: document.getElementById('btn-cloud-delete-data'),
+        deleteDataConfirm: document.getElementById('cloud-delete-data-confirm'),
+        btnDeleteDataYes: document.getElementById('btn-cloud-delete-data-yes'),
+        btnDeleteDataNo: document.getElementById('btn-cloud-delete-data-no'),
+        btnDeleteAccount: document.getElementById('btn-cloud-delete-account'),
+        deleteAccountConfirm: document.getElementById('cloud-delete-account-confirm'),
+        btnDeleteAccountYes: document.getElementById('btn-cloud-delete-account-yes'),
+        btnDeleteAccountNo: document.getElementById('btn-cloud-delete-account-no'),
+        btnDeleteReauth: document.getElementById('btn-cloud-delete-reauth')
     });
 
     const STATUS_KEYS = {
         synced: 'cloudStatusSynced',
         syncing: 'cloudStatusSyncing',
         offline: 'cloudStatusOffline',
+        locked: 'cloudStatusLocked',
         error: 'cloudStatusError'
     };
 
@@ -439,6 +486,26 @@ window.WorkApp = window.WorkApp || {};
     const setStatus = (next) => {
         syncStatus = next;
         refreshUI();
+    };
+
+    const getVaultUsername = () => {
+        const identity = currentUser?.email || currentUser?.displayName || currentUser?.uid || 'account';
+        return getCrypto()?.formatVaultUsername?.(identity) || `FocusBoard — ${identity}`;
+    };
+
+    const clearVaultMemory = () => {
+        vaultState = 'none';
+        activeVault = null;
+        pendingRemoteEnvelope = null;
+        pendingLegacyPayload = null;
+        lastRecoveryKey = null;
+        showRecoveryForm = false;
+        showResetForm = false;
+        pendingDeleteReauth = false;
+        const danger = document.getElementById('cloud-danger-zone');
+        if (danger) danger.open = false;
+        document.getElementById('cloud-delete-data-confirm')?.classList.add('hidden');
+        document.getElementById('cloud-delete-account-confirm')?.classList.add('hidden');
     };
 
     const refreshUI = () => {
@@ -467,17 +534,41 @@ window.WorkApp = window.WorkApp || {};
             if (els.providerBadge) {
                 els.providerBadge.textContent = detectUserProvider(currentUser);
             }
-            const statusClass = syncStatus === 'idle' ? 'synced' : syncStatus;
+            const statusClass = syncStatus === 'idle' ? 'locked' : syncStatus;
             if (els.statusBadge) {
-                els.statusBadge.classList.remove('is-synced', 'is-syncing', 'is-offline', 'is-error');
+                els.statusBadge.classList.remove('is-synced', 'is-syncing', 'is-offline', 'is-locked', 'is-error');
                 els.statusBadge.classList.add(`is-${statusClass}`);
             }
             if (els.statusText) {
                 els.statusText.textContent = t(STATUS_KEYS[statusClass] || 'cloudStatusSynced');
             }
             if (els.btnSyncNow) {
-                els.btnSyncNow.disabled = isSyncing;
+                els.btnSyncNow.disabled = isSyncing || isVaultBusy;
             }
+
+            const vUser = getVaultUsername();
+            for (const input of [els.setupUsername, els.unlockUsername, els.recoveryUsername, els.resetUsername]) {
+                if (input) input.value = vUser;
+            }
+
+            const needSetup = vaultState === 'needs-setup';
+            const needUnlock = vaultState === 'needs-unlock';
+            els.setupForm?.classList.toggle('hidden', !needSetup);
+            if (els.setupDesc && needSetup) {
+                els.setupDesc.textContent = t(pendingLegacyPayload ? 'cloudE2eeSetupLegacyDesc' : 'cloudE2eeSetupDesc');
+            }
+            els.unlockForm?.classList.toggle('hidden', !needUnlock || showRecoveryForm || showResetForm);
+            els.recoveryForm?.classList.toggle('hidden', !needUnlock || !showRecoveryForm);
+            els.resetForm?.classList.toggle('hidden', !needUnlock || !showResetForm);
+
+            const showRk = Boolean(lastRecoveryKey);
+            els.recoveryCard?.classList.toggle('hidden', !showRk);
+            if (els.recoveryCode) els.recoveryCode.textContent = lastRecoveryKey || '';
+
+            for (const btn of [els.setupSubmit, els.unlockSubmit, els.recoverySubmit, els.resetSubmit]) {
+                if (btn) btn.disabled = isVaultBusy;
+            }
+            els.btnDeleteReauth?.classList.toggle('hidden', !pendingDeleteReauth);
         }
 
         if (lastFeedback && els.feedbackEl && !els.feedbackEl.classList.contains('hidden')) {
@@ -553,6 +644,7 @@ window.WorkApp = window.WorkApp || {};
     };
 
     const getDocRef = (sdk, uid) => sdk.doc(sdk.db, 'users', uid, 'apps', 'focusboard');
+    const getSiblingDocRef = (sdk, uid) => sdk.doc(sdk.db, 'users', uid, 'apps', 'ankicreator');
 
     const handleFirestoreError = (err, showUserFeedback = false) => {
         const code = err?.code || '';
@@ -582,9 +674,23 @@ window.WorkApp = window.WorkApp || {};
     };
 
     const pushPayload = async (payload, showUserFeedback = false, expectedVersion = dirtyVersion) => {
+        const cryptoMod = getCrypto();
         if (!resolvedSdk || !currentUser || !hasOptedIn || isFileProtocol()) return false;
+        if (!cryptoMod || vaultState !== 'unlocked' || !activeVault) {
+            if (vaultState === 'needs-setup' || vaultState === 'needs-unlock') setStatus('locked');
+            return false;
+        }
         const pushUid = currentUser.uid;
-        const sizeBytes = estimatePayloadBytes(payload);
+        let envelope;
+        try {
+            envelope = await cryptoMod.encryptPayload(pushUid, activeVault, payload);
+        } catch {
+            setStatus('error');
+            if (showUserFeedback) showFeedback('cloudErrSyncFailed', 'error');
+            return false;
+        }
+        if (!currentUser || currentUser.uid !== pushUid || !hasOptedIn || vaultState !== 'unlocked') return false;
+        const sizeBytes = estimatePayloadBytes(envelope);
         if (sizeBytes > MAX_CLOUD_PAYLOAD_BYTES) {
             const sizeKb = Math.round(sizeBytes / 1024);
             const maxKb = Math.round(MAX_CLOUD_PAYLOAD_BYTES / 1024);
@@ -597,7 +703,7 @@ window.WorkApp = window.WorkApp || {};
         }
         try {
             const ref = getDocRef(resolvedSdk, pushUid);
-            await resolvedSdk.setDoc(ref, payload);
+            await resolvedSdk.setDoc(ref, envelope);
             if (!currentUser || currentUser.uid !== pushUid || !hasOptedIn) return false;
             lastPushAt = Date.now();
             if (dirtyVersion === expectedVersion) {
@@ -619,6 +725,10 @@ window.WorkApp = window.WorkApp || {};
     const pushNow = async (showUserFeedback = false) => {
         clearScheduledPush();
         if (!resolvedSdk || !currentUser || !hasOptedIn || isFileProtocol()) return false;
+        if (vaultState !== 'unlocked' || !activeVault) {
+            if (vaultState === 'needs-setup' || vaultState === 'needs-unlock') setStatus('locked');
+            return false;
+        }
         if (navigator.onLine === false) {
             setStatus('offline');
             return false;
@@ -632,6 +742,7 @@ window.WorkApp = window.WorkApp || {};
         if (isApplyingRemote || !currentUser || !hasOptedIn || isFileProtocol()) return;
         dirtyVersion += 1;
         isDirty = true;
+        if (vaultState !== 'unlocked' || !activeVault) return;
 
         const throttleMs = Number.isFinite(opts?.throttleMs) && opts.throttleMs > 0 ? opts.throttleMs : 0;
         const delay = throttleMs > 0
@@ -653,7 +764,8 @@ window.WorkApp = window.WorkApp || {};
     };
 
     const syncNow = async (reason = 'manual') => {
-        if (isFileProtocol()) return false;
+        const cryptoMod = getCrypto();
+        if (isFileProtocol() || !cryptoMod) return false;
         const sdk = resolvedSdk || await loadSdk();
         if (!sdk || !currentUser || !hasOptedIn) return false;
         if (pullInFlightPromise) return pullInFlightPromise;
@@ -675,29 +787,109 @@ window.WorkApp = window.WorkApp || {};
                 if (!currentUser || currentUser.uid !== syncUid || !hasOptedIn) return false;
                 lastPullAt = Date.now();
 
-                const versionAtSnapshot = dirtyVersion;
-                const localPayload = buildLocalPayload();
-                if (snap && snap.exists()) {
-                    const remoteData = snap.data();
-                    const remoteSanitized = sanitizeCloudPayload(remoteData);
-                    const merged = mergeCloudState(localPayload, remoteSanitized);
-                    applyMergedStateToStore(merged);
-
-                    if (canonicalizeForDiff(merged) !== canonicalizeForDiff(remoteSanitized) || isDirty) {
-                        const pushed = await pushPayload(merged, reason === 'manual', versionAtSnapshot);
-                        return pushed;
-                    }
-                    if (dirtyVersion === versionAtSnapshot) {
-                        clearScheduledPush();
-                        isDirty = false;
-                    }
-                    setStatus('synced');
-                    return true;
+                if (!activeVault) {
+                    activeVault = await cryptoMod.loadLocalVault(syncUid);
+                    if (!currentUser || currentUser.uid !== syncUid || !hasOptedIn) return false;
                 }
 
-                // First upload for this account
-                const pushed = await pushPayload(localPayload, reason === 'manual', versionAtSnapshot);
-                return pushed;
+                const versionAtSnapshot = dirtyVersion;
+                const localPayload = buildLocalPayload();
+
+                // Case A: Fresh account (no remote doc yet)
+                if (!snap || !snap.exists()) {
+                    if (activeVault) {
+                        vaultState = 'unlocked';
+                        pendingRemoteEnvelope = null;
+                        pendingLegacyPayload = null;
+                        return pushPayload(localPayload, reason === 'manual', versionAtSnapshot);
+                    }
+                    vaultState = 'needs-setup';
+                    pendingRemoteEnvelope = null;
+                    pendingLegacyPayload = null;
+                    clearScheduledPush();
+                    setStatus('locked');
+                    return false;
+                }
+
+                const remoteData = snap.data();
+
+                // Case B: Encrypted v2 envelope
+                if (cryptoMod.isEncryptedEnvelope(remoteData)) {
+                    if (activeVault && activeVault.keyId === remoteData.keyId) {
+                        let plainRemote;
+                        try {
+                            plainRemote = await cryptoMod.decryptEnvelope(syncUid, activeVault, remoteData);
+                        } catch {
+                            await cryptoMod.deleteLocalVault(syncUid);
+                            activeVault = null;
+                            pendingRemoteEnvelope = remoteData;
+                            vaultState = 'needs-unlock';
+                            clearScheduledPush();
+                            setStatus('locked');
+                            showFeedback('cloudE2eeDecryptErr', 'error');
+                            return false;
+                        }
+                        if (!currentUser || currentUser.uid !== syncUid || !hasOptedIn) return false;
+
+                        // Keep local wrapped DEK metadata current if another device rotated passphrase
+                        if (remoteData.wrappedDekPass && remoteData.kdf) {
+                            activeVault.meta = {
+                                kdf: remoteData.kdf,
+                                recoveryKdf: remoteData.recoveryKdf,
+                                wrappedDekPass: remoteData.wrappedDekPass,
+                                wrappedDekRecovery: remoteData.wrappedDekRecovery
+                            };
+                            cryptoMod.saveLocalVault(activeVault).catch(() => {});
+                        }
+
+                        vaultState = 'unlocked';
+                        pendingRemoteEnvelope = null;
+                        pendingLegacyPayload = null;
+                        const remoteSanitized = sanitizeCloudPayload(plainRemote);
+                        const merged = mergeCloudState(localPayload, remoteSanitized);
+                        applyMergedStateToStore(merged);
+
+                        if (canonicalizeForDiff(merged) !== canonicalizeForDiff(remoteSanitized) || isDirty) {
+                            return pushPayload(merged, reason === 'manual', versionAtSnapshot);
+                        }
+                        if (dirtyVersion === versionAtSnapshot) {
+                            clearScheduledPush();
+                            isDirty = false;
+                        }
+                        setStatus('synced');
+                        return true;
+                    }
+
+                    // Key missing locally OR rotated on another device
+                    if (activeVault && activeVault.keyId !== remoteData.keyId) {
+                        await cryptoMod.deleteLocalVault(syncUid);
+                        activeVault = null;
+                        showFeedback('cloudE2eeKeyRotated', 'info');
+                    }
+                    pendingRemoteEnvelope = remoteData;
+                    pendingLegacyPayload = null;
+                    vaultState = 'needs-unlock';
+                    clearScheduledPush();
+                    setStatus('locked');
+                    return false;
+                }
+
+                // Case C: Legacy plaintext v1 doc → require E2EE vault setup or encrypt immediately if unlocked
+                const legacySanitized = sanitizeCloudPayload(remoteData);
+                if (activeVault) {
+                    vaultState = 'unlocked';
+                    pendingRemoteEnvelope = null;
+                    pendingLegacyPayload = null;
+                    const merged = mergeCloudState(localPayload, legacySanitized);
+                    applyMergedStateToStore(merged);
+                    return pushPayload(merged, reason === 'manual', versionAtSnapshot);
+                }
+                pendingLegacyPayload = legacySanitized;
+                pendingRemoteEnvelope = null;
+                vaultState = 'needs-setup';
+                clearScheduledPush();
+                setStatus('locked');
+                return false;
             } catch (err) {
                 if (!currentUser || currentUser.uid !== syncUid || !hasOptedIn) return false;
                 handleFirestoreError(err, reason === 'manual');
@@ -710,6 +902,294 @@ window.WorkApp = window.WorkApp || {};
         })();
 
         return pullInFlightPromise;
+    };
+
+    const setupVault = async (passphrase) => {
+        const cryptoMod = getCrypto();
+        if (!cryptoMod || !resolvedSdk || !currentUser || !hasOptedIn) return false;
+        const setupInput = getEls().setupPass;
+        try {
+            cryptoMod.validatePassphrase(passphrase);
+        } catch {
+            setupInput?.setAttribute('aria-invalid', 'true');
+            setupInput?.focus();
+            showFeedback('cloudE2eeInvalidPass', 'error');
+            return false;
+        }
+        setupInput?.removeAttribute('aria-invalid');
+        isVaultBusy = true;
+        clearFeedback();
+        refreshUI();
+        try {
+            const uid = currentUser.uid;
+            const { vault, recoveryKey } = await cryptoMod.createVault(uid, passphrase);
+            if (!currentUser || currentUser.uid !== uid || !hasOptedIn) return false;
+            activeVault = vault;
+            vaultState = 'unlocked';
+            lastRecoveryKey = recoveryKey;
+            showRecoveryForm = false;
+            showResetForm = false;
+
+            const localPayload = buildLocalPayload();
+            const merged = pendingLegacyPayload ? mergeCloudState(localPayload, pendingLegacyPayload) : localPayload;
+            if (pendingLegacyPayload) applyMergedStateToStore(merged);
+            pendingLegacyPayload = null;
+            pendingRemoteEnvelope = null;
+
+            if (setupInput) setupInput.value = '';
+            const pushed = await pushPayload(merged, true);
+            if (pushed) showFeedback('cloudE2eeSetupSuccess', 'success');
+            cryptoMod.saveToBrowserPasswordManager(getVaultUsername(), passphrase).catch(() => {});
+            return pushed;
+        } catch {
+            showFeedback('cloudErrSyncFailed', 'error');
+            return false;
+        } finally {
+            isVaultBusy = false;
+            refreshUI();
+        }
+    };
+
+    const unlockVault = async (passphrase) => {
+        const cryptoMod = getCrypto();
+        if (!cryptoMod || !resolvedSdk || !currentUser || !hasOptedIn) return false;
+        const unlockInput = getEls().unlockPass;
+        isVaultBusy = true;
+        clearFeedback();
+        refreshUI();
+        try {
+            const uid = currentUser.uid;
+            let envelope = pendingRemoteEnvelope;
+            if (!envelope) {
+                const snap = await resolvedSdk.getDoc(getDocRef(resolvedSdk, uid));
+                if (snap && snap.exists() && cryptoMod.isEncryptedEnvelope(snap.data())) {
+                    envelope = snap.data();
+                } else {
+                    return syncNow('unlock');
+                }
+            }
+            const vault = await cryptoMod.unlockVaultWithPassphrase(uid, envelope, passphrase);
+            if (!currentUser || currentUser.uid !== uid || !hasOptedIn) return false;
+            activeVault = vault;
+            vaultState = 'unlocked';
+            pendingRemoteEnvelope = null;
+            unlockInput?.removeAttribute('aria-invalid');
+            if (unlockInput) unlockInput.value = '';
+            cryptoMod.saveToBrowserPasswordManager(getVaultUsername(), passphrase).catch(() => {});
+            const ok = await syncNow('unlock');
+            if (ok) showFeedback('cloudE2eeUnlockSuccess', 'success');
+            return ok;
+        } catch (err) {
+            if (err?.code === 'e2ee/wrong-passphrase') {
+                unlockInput?.setAttribute('aria-invalid', 'true');
+                unlockInput?.focus();
+                showFeedback('cloudE2eeWrongPass', 'error');
+            } else {
+                showFeedback('cloudE2eeDecryptErr', 'error');
+            }
+            setStatus('locked');
+            return false;
+        } finally {
+            isVaultBusy = false;
+            refreshUI();
+        }
+    };
+
+    const recoverVault = async (recoveryKey, newPassphrase) => {
+        const cryptoMod = getCrypto();
+        if (!cryptoMod || !resolvedSdk || !currentUser || !hasOptedIn) return false;
+        const newPassInput = getEls().recoveryNewPass;
+        const rkInput = getEls().recoveryKeyInput;
+        try {
+            cryptoMod.validatePassphrase(newPassphrase);
+        } catch {
+            newPassInput?.setAttribute('aria-invalid', 'true');
+            newPassInput?.focus();
+            showFeedback('cloudE2eeInvalidPass', 'error');
+            return false;
+        }
+        newPassInput?.removeAttribute('aria-invalid');
+        isVaultBusy = true;
+        clearFeedback();
+        refreshUI();
+        try {
+            const uid = currentUser.uid;
+            let envelope = pendingRemoteEnvelope;
+            if (!envelope) {
+                const snap = await resolvedSdk.getDoc(getDocRef(resolvedSdk, uid));
+                if (snap && snap.exists() && cryptoMod.isEncryptedEnvelope(snap.data())) {
+                    envelope = snap.data();
+                } else {
+                    return syncNow('recover');
+                }
+            }
+            const vault = await cryptoMod.recoverVaultWithKey(uid, envelope, recoveryKey, newPassphrase);
+            if (!currentUser || currentUser.uid !== uid || !hasOptedIn) return false;
+            const plainRemote = await cryptoMod.decryptEnvelope(uid, vault, envelope);
+            activeVault = vault;
+            vaultState = 'unlocked';
+            pendingRemoteEnvelope = null;
+            showRecoveryForm = false;
+            rkInput?.removeAttribute('aria-invalid');
+            if (rkInput) rkInput.value = '';
+            if (newPassInput) newPassInput.value = '';
+
+            const remoteSanitized = sanitizeCloudPayload(plainRemote);
+            const merged = mergeCloudState(buildLocalPayload(), remoteSanitized);
+            applyMergedStateToStore(merged);
+            const pushed = await pushPayload(merged, true);
+            if (pushed) showFeedback('cloudE2eeRecoverSuccess', 'success');
+            cryptoMod.saveToBrowserPasswordManager(getVaultUsername(), newPassphrase).catch(() => {});
+            return pushed;
+        } catch (err) {
+            if (err?.code === 'e2ee/wrong-recovery-key') {
+                rkInput?.setAttribute('aria-invalid', 'true');
+                rkInput?.focus();
+                showFeedback('cloudE2eeWrongRecovery', 'error');
+            } else {
+                showFeedback('cloudE2eeDecryptErr', 'error');
+            }
+            setStatus('locked');
+            return false;
+        } finally {
+            isVaultBusy = false;
+            refreshUI();
+        }
+    };
+
+    const resetEncryptedCloud = async (newPassphrase) => {
+        const cryptoMod = getCrypto();
+        if (!cryptoMod || !resolvedSdk || !currentUser || !hasOptedIn) return false;
+        const passInput = getEls().resetNewPass;
+        try {
+            cryptoMod.validatePassphrase(newPassphrase);
+        } catch {
+            passInput?.setAttribute('aria-invalid', 'true');
+            passInput?.focus();
+            showFeedback('cloudE2eeInvalidPass', 'error');
+            return false;
+        }
+        passInput?.removeAttribute('aria-invalid');
+        isVaultBusy = true;
+        clearFeedback();
+        refreshUI();
+        try {
+            const uid = currentUser.uid;
+            await cryptoMod.deleteLocalVault(uid);
+            const { vault, recoveryKey } = await cryptoMod.createVault(uid, newPassphrase);
+            if (!currentUser || currentUser.uid !== uid || !hasOptedIn) return false;
+            activeVault = vault;
+            vaultState = 'unlocked';
+            pendingRemoteEnvelope = null;
+            pendingLegacyPayload = null;
+            lastRecoveryKey = recoveryKey;
+            showResetForm = false;
+            if (passInput) passInput.value = '';
+            const pushed = await pushPayload(buildLocalPayload(), true);
+            if (pushed) showFeedback('cloudE2eeResetSuccess', 'success');
+            cryptoMod.saveToBrowserPasswordManager(getVaultUsername(), newPassphrase).catch(() => {});
+            return pushed;
+        } catch {
+            showFeedback('cloudErrSyncFailed', 'error');
+            return false;
+        } finally {
+            isVaultBusy = false;
+            refreshUI();
+        }
+    };
+
+    const deleteAppCloudData = async () => {
+        const cryptoMod = getCrypto();
+        if (isFileProtocol() || !resolvedSdk || !currentUser) return false;
+        clearScheduledPush();
+        const uid = currentUser.uid;
+        try {
+            await resolvedSdk.deleteDoc(getDocRef(resolvedSdk, uid));
+            if (cryptoMod) await cryptoMod.deleteLocalVault(uid);
+            hasOptedIn = false;
+            isDirty = false;
+            lastPullAt = 0;
+            safeRemoveItem(SYNC_ENABLED_KEY);
+            clearVaultMemory();
+            currentUser = null;
+            syncStatus = 'idle';
+            showFeedback('cloudDeleteDataSuccess', 'success');
+            refreshUI();
+            return true;
+        } catch (err) {
+            handleFirestoreError(err, true);
+            showFeedback('cloudDeleteFailed', 'error');
+            return false;
+        }
+    };
+
+    const deleteDocsAndAuthUser = async (sdk, uid) => {
+        const deleteSafe = async (ref) => {
+            try {
+                await sdk.deleteDoc(ref);
+            } catch (err) {
+                if (err?.code === 'not-found') return;
+                throw err;
+            }
+        };
+        await deleteSafe(getDocRef(sdk, uid));
+        await deleteSafe(getSiblingDocRef(sdk, uid));
+        await sdk.deleteUser(sdk.auth.currentUser);
+    };
+
+    const finishAccountDeletion = () => {
+        const cryptoMod = getCrypto();
+        const uid = currentUser?.uid;
+        if (uid && cryptoMod) cryptoMod.deleteLocalVault(uid).catch(() => {});
+        hasOptedIn = false;
+        isDirty = false;
+        lastPullAt = 0;
+        safeRemoveItem(SYNC_ENABLED_KEY);
+        clearVaultMemory();
+        currentUser = null;
+        syncStatus = 'idle';
+        showFeedback('cloudDeleteAccountSuccess', 'success');
+        refreshUI();
+    };
+
+    const deleteCloudAccount = async () => {
+        if (isFileProtocol() || !resolvedSdk || !currentUser || !resolvedSdk.auth?.currentUser) return false;
+        clearScheduledPush();
+        try {
+            await deleteDocsAndAuthUser(resolvedSdk, currentUser.uid);
+            finishAccountDeletion();
+            return true;
+        } catch (err) {
+            if (err?.code === 'auth/requires-recent-login') {
+                pendingDeleteReauth = true;
+                showFeedback('cloudDeleteReauthNeeded', 'info');
+                refreshUI();
+                return false;
+            }
+            handleFirestoreError(err, true);
+            showFeedback('cloudDeleteFailed', 'error');
+            return false;
+        }
+    };
+
+    const reauthAndDeleteAccount = () => {
+        if (isFileProtocol() || !resolvedSdk || !resolvedSdk.auth?.currentUser) return Promise.resolve(false);
+        const providerName = detectUserProvider(currentUser).toLowerCase() === 'github' ? 'github' : 'google';
+        const provider = providerName === 'github'
+            ? new resolvedSdk.GithubAuthProvider()
+            : new resolvedSdk.GoogleAuthProvider();
+        // Safari gesture safety: invoke reauthenticateWithPopup synchronously inside click handler
+        return resolvedSdk.reauthenticateWithPopup(resolvedSdk.auth.currentUser, provider)
+            .then(() => deleteDocsAndAuthUser(resolvedSdk, resolvedSdk.auth.currentUser.uid))
+            .then(() => {
+                finishAccountDeletion();
+                return true;
+            })
+            .catch((err) => {
+                const info = formatAuthError(err?.code, providerName);
+                showFeedback(info.key, info.kind, info.vars);
+                return false;
+            });
     };
 
     const handleAuthChange = (user) => {
@@ -732,6 +1212,7 @@ window.WorkApp = window.WorkApp || {};
             clearScheduledPush();
             isDirty = false;
             lastPullAt = 0;
+            clearVaultMemory();
             currentUser = null;
             syncStatus = 'idle';
             if (!isSigningIn) {
@@ -765,11 +1246,14 @@ window.WorkApp = window.WorkApp || {};
                 GoogleAuthProvider: authMod.GoogleAuthProvider,
                 GithubAuthProvider: authMod.GithubAuthProvider,
                 signInWithPopup: authMod.signInWithPopup,
+                reauthenticateWithPopup: authMod.reauthenticateWithPopup,
+                deleteUser: authMod.deleteUser,
                 signOut: authMod.signOut,
                 onAuthStateChanged: authMod.onAuthStateChanged,
                 doc: fsMod.doc,
                 getDoc: fsMod.getDoc,
-                setDoc: fsMod.setDoc
+                setDoc: fsMod.setDoc,
+                deleteDoc: fsMod.deleteDoc
             };
             if (!authUnsubscribe) {
                 authUnsubscribe = resolvedSdk.onAuthStateChanged(auth, handleAuthChange);
@@ -853,7 +1337,7 @@ window.WorkApp = window.WorkApp || {};
     const signOut = async () => {
         clearScheduledPush();
 
-        if (isDirty && currentUser && hasOptedIn && resolvedSdk && navigator.onLine !== false) {
+        if (isDirty && currentUser && hasOptedIn && resolvedSdk && vaultState === 'unlocked' && activeVault && navigator.onLine !== false) {
             try {
                 await pushNow();
             } catch {
@@ -861,11 +1345,17 @@ window.WorkApp = window.WorkApp || {};
             }
         }
 
+        const prevUid = currentUser?.uid;
         hasOptedIn = false;
         isDirty = false;
         lastPullAt = 0;
+        clearVaultMemory();
         safeRemoveItem(SYNC_ENABLED_KEY);
         clearFeedback();
+
+        if (prevUid && getCrypto()) {
+            await getCrypto().deleteLocalVault(prevUid);
+        }
 
         if (resolvedSdk) {
             try {
@@ -887,6 +1377,7 @@ window.WorkApp = window.WorkApp || {};
                 clearScheduledPush();
                 isDirty = false;
                 lastPullAt = 0;
+                clearVaultMemory();
                 currentUser = null;
                 syncStatus = 'idle';
                 refreshUI();
@@ -894,25 +1385,130 @@ window.WorkApp = window.WorkApp || {};
         }
     };
 
-    // Wire UI buttons (present in index.html)
+    const togglePasswordVisibility = (btn) => {
+        const targetId = btn?.getAttribute('data-target');
+        const input = targetId ? document.getElementById(targetId) : null;
+        if (!input) return;
+        const showing = input.type === 'text';
+        input.type = showing ? 'password' : 'text';
+        btn.setAttribute('aria-pressed', showing ? 'false' : 'true');
+        btn.textContent = t(showing ? 'cloudE2eeShow' : 'cloudE2eeHide');
+    };
+
+    // Wire UI buttons & forms (present in index.html)
     const bindUI = () => {
         const els = getEls();
-        els.btnGoogle?.addEventListener('click', () => {
-            signIn('google');
+        els.btnGoogle?.addEventListener('click', () => signIn('google'));
+        els.btnGithub?.addEventListener('click', () => signIn('github'));
+        els.btnSyncNow?.addEventListener('click', () => syncNow('manual'));
+        els.btnSignOut?.addEventListener('click', () => signOut());
+
+        els.setupForm?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            setupVault(els.setupPass?.value || '');
         });
-        els.btnGithub?.addEventListener('click', () => {
-            signIn('github');
+        els.unlockForm?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            unlockVault(els.unlockPass?.value || '');
         });
-        els.btnSyncNow?.addEventListener('click', () => {
-            syncNow('manual');
+        els.recoveryForm?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            recoverVault(els.recoveryKeyInput?.value || '', els.recoveryNewPass?.value || '');
         });
-        els.btnSignOut?.addEventListener('click', () => {
-            signOut();
+        els.resetForm?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            resetEncryptedCloud(els.resetNewPass?.value || '');
+        });
+
+        for (const input of [els.setupPass, els.unlockPass, els.recoveryKeyInput, els.recoveryNewPass, els.resetNewPass]) {
+            input?.addEventListener('input', () => input.removeAttribute('aria-invalid'));
+        }
+
+        els.btnUseRecovery?.addEventListener('click', () => {
+            showRecoveryForm = true;
+            showResetForm = false;
+            clearFeedback();
+            refreshUI();
+            els.recoveryKeyInput?.focus();
+        });
+        els.recoveryCancel?.addEventListener('click', () => {
+            showRecoveryForm = false;
+            clearFeedback();
+            refreshUI();
+        });
+        els.btnResetTrigger?.addEventListener('click', () => {
+            showResetForm = true;
+            showRecoveryForm = false;
+            clearFeedback();
+            refreshUI();
+            els.resetNewPass?.focus();
+        });
+        els.resetCancel?.addEventListener('click', () => {
+            showResetForm = false;
+            clearFeedback();
+            refreshUI();
+        });
+
+        els.btnRkCopy?.addEventListener('click', async () => {
+            if (!lastRecoveryKey) return;
+            try {
+                await navigator.clipboard.writeText(lastRecoveryKey);
+                showFeedback('cloudE2eeRkCopied', 'success');
+            } catch {
+                // Fallback: user can select text directly
+            }
+        });
+        els.btnRkDownload?.addEventListener('click', () => {
+            if (!lastRecoveryKey) return;
+            const text = `FocusBoard Recovery Key\nAccount: ${getVaultUsername()}\nKey: ${lastRecoveryKey}\n\nKeep this file somewhere safe (Apple Passwords, Bitwarden, or offline backup).`;
+            const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'focusboard-recovery-key.txt';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        });
+        els.btnRkDone?.addEventListener('click', () => {
+            lastRecoveryKey = null;
+            refreshUI();
+        });
+
+        els.btnDeleteData?.addEventListener('click', () => {
+            els.deleteDataConfirm?.classList.remove('hidden');
+            els.deleteAccountConfirm?.classList.add('hidden');
+        });
+        els.btnDeleteDataNo?.addEventListener('click', () => {
+            els.deleteDataConfirm?.classList.add('hidden');
+        });
+        els.btnDeleteDataYes?.addEventListener('click', async () => {
+            els.deleteDataConfirm?.classList.add('hidden');
+            await deleteAppCloudData();
+        });
+        els.btnDeleteAccount?.addEventListener('click', () => {
+            els.deleteAccountConfirm?.classList.remove('hidden');
+            els.deleteDataConfirm?.classList.add('hidden');
+        });
+        els.btnDeleteAccountNo?.addEventListener('click', () => {
+            els.deleteAccountConfirm?.classList.add('hidden');
+        });
+        els.btnDeleteAccountYes?.addEventListener('click', async () => {
+            els.deleteAccountConfirm?.classList.add('hidden');
+            await deleteCloudAccount();
+        });
+        els.btnDeleteReauth?.addEventListener('click', () => {
+            reauthAndDeleteAccount();
+        });
+
+        document.querySelectorAll('#cloud-sync-section .cloud-e2ee-toggle-pass').forEach((btn) => {
+            btn.addEventListener('click', () => togglePasswordVisibility(btn));
         });
     };
 
     const flushBeforeHide = () => {
-        if (isFileProtocol() || !currentUser || !hasOptedIn) return;
+        if (isFileProtocol() || !currentUser || !hasOptedIn || vaultState !== 'unlocked' || !activeVault) return;
         WorkApp.timer?.flushWorkBuffer?.({ cloudThrottleMs: 0 });
         if (isDirty) {
             clearScheduledPush();
@@ -970,12 +1566,20 @@ window.WorkApp = window.WorkApp || {};
         loadSdk,
         signIn,
         signOut,
+        setupVault,
+        unlockVault,
+        recoverVault,
+        resetEncryptedCloud,
+        deleteAppCloudData,
+        deleteCloudAccount,
+        reauthAndDeleteAccount,
         syncNow,
         pushNow,
         schedulePush,
         handleStorageSyncFlag,
         flushBeforeHide,
         refreshUI,
-        refreshLanguage: refreshUI
+        refreshLanguage: refreshUI,
+        getVaultState: () => vaultState
     };
 })();
