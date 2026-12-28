@@ -1,0 +1,70 @@
+/* Corrections ergonomiques (essai réversible : retirer le <link> polish.css) */
+.presets-row {
+    grid-template-columns: 1fr 1fr 1fr 1.7fr 1.1fr;
+}
+.preset-btn {
+    white-space: nowrap;
+}
+.custom-min-wrap input::placeholder {
+    color: var(--ink-muted);
+    opacity: 0.85;
+}
+#btn-add-note,
+#btn-add-photo {
+    white-space: nowrap;
+}
+@media (max-width: 560px) {
+    .presets-row {
+        grid-template-columns: repeat(3, 1fr);
+    }
+}
+
+/* ---- Suppression : la note se froisse en boule ---- */
+@media (prefers-reduced-motion: no-preference) {
+    .post-it.is-leaving {
+        opacity: 0;
+        transform: rotate(calc(var(--tilt, 0deg) + 24deg)) scale(0.1) translateY(30px);
+        border-radius: 42% 58% 46% 54%;
+        filter: brightness(0.82) contrast(1.15);
+        transition:
+            transform 0.3s cubic-bezier(0.5, 0, 0.9, 0.45),
+            opacity 0.3s ease-in,
+            border-radius 0.3s ease-in,
+            filter 0.3s ease-in;
+        pointer-events: none;
+    }
+}
+
+/* ---- Note terminée : tampon « Fait » à l'encre ---- */
+.post-it.is-done::after {
+    content: "FAIT";
+    position: absolute;
+    left: 14px;
+    bottom: 10px;
+    padding: 1px 8px 0;
+    font-family: var(--font-display, serif);
+    font-size: 0.82rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: var(--danger, #9f3524);
+    border: 2px solid currentColor;
+    border-radius: 3px;
+    opacity: 0.62;
+    transform: rotate(-9deg);
+    pointer-events: none;
+    mix-blend-mode: multiply;
+}
+html[lang="en"] .post-it.is-done::after { content: "DONE"; }
+.post-it.is-done:nth-child(3n)::after   { transform: rotate(-4deg); left: 20px; }
+.post-it.is-done:nth-child(3n+1)::after { transform: rotate(-12deg); }
+.post-it.is-done:nth-child(3n+2)::after { transform: rotate(6deg); left: 18px; bottom: 12px; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .post-it.is-done::after {
+        animation: stamp-down 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+    }
+    @keyframes stamp-down {
+        0%   { opacity: 0; scale: 1.7; }
+        100% { opacity: 0.62; scale: 1; }
+    }
+}
