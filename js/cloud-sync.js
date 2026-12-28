@@ -461,6 +461,7 @@ window.WorkApp = window.WorkApp || {};
         synced: 'cloudStatusSynced',
         syncing: 'cloudStatusSyncing',
         offline: 'cloudStatusOffline',
+        setup: 'cloudStatusSetup',
         locked: 'cloudStatusLocked',
         error: 'cloudStatusError'
     };
@@ -493,6 +494,12 @@ window.WorkApp = window.WorkApp || {};
         return getCrypto()?.formatVaultUsername?.(identity) || `FocusBoard — ${identity}`;
     };
 
+    const setPanelVisible = (el, visible) => {
+        if (!el) return;
+        el.hidden = !visible;
+        el.classList.toggle('hidden', !visible);
+    };
+
     const clearVaultMemory = () => {
         vaultState = 'none';
         activeVault = null;
@@ -504,8 +511,9 @@ window.WorkApp = window.WorkApp || {};
         pendingDeleteReauth = false;
         const danger = document.getElementById('cloud-danger-zone');
         if (danger) danger.open = false;
-        document.getElementById('cloud-delete-data-confirm')?.classList.add('hidden');
-        document.getElementById('cloud-delete-account-confirm')?.classList.add('hidden');
+        setPanelVisible(document.getElementById('cloud-delete-data-confirm'), false);
+        setPanelVisible(document.getElementById('cloud-delete-account-confirm'), false);
+        setPanelVisible(document.getElementById('btn-cloud-delete-reauth'), false);
     };
 
     const refreshUI = () => {
@@ -534,16 +542,20 @@ window.WorkApp = window.WorkApp || {};
             if (els.providerBadge) {
                 els.providerBadge.textContent = detectUserProvider(currentUser);
             }
-            const statusClass = syncStatus === 'idle' ? 'locked' : syncStatus;
+            const statusClass = syncStatus === 'idle'
+                ? (vaultState === 'needs-setup' ? 'setup' : vaultState === 'needs-unlock' ? 'locked' : 'synced')
+                : syncStatus;
             if (els.statusBadge) {
-                els.statusBadge.classList.remove('is-synced', 'is-syncing', 'is-offline', 'is-locked', 'is-error');
+                els.statusBadge.classList.remove('is-synced', 'is-syncing', 'is-offline', 'is-setup', 'is-locked', 'is-error');
                 els.statusBadge.classList.add(`is-${statusClass}`);
             }
             if (els.statusText) {
                 els.statusText.textContent = t(STATUS_KEYS[statusClass] || 'cloudStatusSynced');
             }
+            const canSync = vaultState === 'unlocked';
             if (els.btnSyncNow) {
-                els.btnSyncNow.disabled = isSyncing || isVaultBusy;
+                setPanelVisible(els.btnSyncNow, canSync);
+                els.btnSyncNow.disabled = !canSync || isSyncing || isVaultBusy;
             }
 
             const vUser = getVaultUsername();
@@ -551,24 +563,29 @@ window.WorkApp = window.WorkApp || {};
                 if (input) input.value = vUser;
             }
 
-            const needSetup = vaultState === 'needs-setup';
-            const needUnlock = vaultState === 'needs-unlock';
-            els.setupForm?.classList.toggle('hidden', !needSetup);
-            if (els.setupDesc && needSetup) {
+            let activePanel = 'none';
+            if (lastRecoveryKey) activePanel = 'recovery-card';
+            else if (vaultState === 'needs-setup') activePanel = 'setup';
+            else if (vaultState === 'needs-unlock') {
+                if (showRecoveryForm) activePanel = 'recovery';
+                else if (showResetForm) activePanel = 'reset';
+                else activePanel = 'unlock';
+            }
+
+            if (els.setupDesc && activePanel === 'setup') {
                 els.setupDesc.textContent = t(pendingLegacyPayload ? 'cloudE2eeSetupLegacyDesc' : 'cloudE2eeSetupDesc');
             }
-            els.unlockForm?.classList.toggle('hidden', !needUnlock || showRecoveryForm || showResetForm);
-            els.recoveryForm?.classList.toggle('hidden', !needUnlock || !showRecoveryForm);
-            els.resetForm?.classList.toggle('hidden', !needUnlock || !showResetForm);
-
-            const showRk = Boolean(lastRecoveryKey);
-            els.recoveryCard?.classList.toggle('hidden', !showRk);
+            setPanelVisible(els.setupForm, activePanel === 'setup');
+            setPanelVisible(els.unlockForm, activePanel === 'unlock');
+            setPanelVisible(els.recoveryForm, activePanel === 'recovery');
+            setPanelVisible(els.resetForm, activePanel === 'reset');
+            setPanelVisible(els.recoveryCard, activePanel === 'recovery-card');
             if (els.recoveryCode) els.recoveryCode.textContent = lastRecoveryKey || '';
 
             for (const btn of [els.setupSubmit, els.unlockSubmit, els.recoverySubmit, els.resetSubmit]) {
                 if (btn) btn.disabled = isVaultBusy;
             }
-            els.btnDeleteReauth?.classList.toggle('hidden', !pendingDeleteReauth);
+            setPanelVisible(els.btnDeleteReauth, pendingDeleteReauth);
         }
 
         if (lastFeedback && els.feedbackEl && !els.feedbackEl.classList.contains('hidden')) {
@@ -677,7 +694,8 @@ window.WorkApp = window.WorkApp || {};
         const cryptoMod = getCrypto();
         if (!resolvedSdk || !currentUser || !hasOptedIn || isFileProtocol()) return false;
         if (!cryptoMod || vaultState !== 'unlocked' || !activeVault) {
-            if (vaultState === 'needs-setup' || vaultState === 'needs-unlock') setStatus('locked');
+            if (vaultState === 'needs-setup') setStatus('setup');
+            else if (vaultState === 'needs-unlock') setStatus('locked');
             return false;
         }
         const pushUid = currentUser.uid;
@@ -726,7 +744,8 @@ window.WorkApp = window.WorkApp || {};
         clearScheduledPush();
         if (!resolvedSdk || !currentUser || !hasOptedIn || isFileProtocol()) return false;
         if (vaultState !== 'unlocked' || !activeVault) {
-            if (vaultState === 'needs-setup' || vaultState === 'needs-unlock') setStatus('locked');
+            if (vaultState === 'needs-setup') setStatus('setup');
+            else if (vaultState === 'needs-unlock') setStatus('locked');
             return false;
         }
         if (navigator.onLine === false) {
@@ -807,7 +826,7 @@ window.WorkApp = window.WorkApp || {};
                     pendingRemoteEnvelope = null;
                     pendingLegacyPayload = null;
                     clearScheduledPush();
-                    setStatus('locked');
+                    setStatus('setup');
                     return false;
                 }
 
@@ -888,7 +907,7 @@ window.WorkApp = window.WorkApp || {};
                 pendingRemoteEnvelope = null;
                 vaultState = 'needs-setup';
                 clearScheduledPush();
-                setStatus('locked');
+                setStatus('setup');
                 return false;
             } catch (err) {
                 if (!currentUser || currentUser.uid !== syncUid || !hasOptedIn) return false;
@@ -1477,25 +1496,25 @@ window.WorkApp = window.WorkApp || {};
         });
 
         els.btnDeleteData?.addEventListener('click', () => {
-            els.deleteDataConfirm?.classList.remove('hidden');
-            els.deleteAccountConfirm?.classList.add('hidden');
+            setPanelVisible(els.deleteDataConfirm, true);
+            setPanelVisible(els.deleteAccountConfirm, false);
         });
         els.btnDeleteDataNo?.addEventListener('click', () => {
-            els.deleteDataConfirm?.classList.add('hidden');
+            setPanelVisible(els.deleteDataConfirm, false);
         });
         els.btnDeleteDataYes?.addEventListener('click', async () => {
-            els.deleteDataConfirm?.classList.add('hidden');
+            setPanelVisible(els.deleteDataConfirm, false);
             await deleteAppCloudData();
         });
         els.btnDeleteAccount?.addEventListener('click', () => {
-            els.deleteAccountConfirm?.classList.remove('hidden');
-            els.deleteDataConfirm?.classList.add('hidden');
+            setPanelVisible(els.deleteAccountConfirm, true);
+            setPanelVisible(els.deleteDataConfirm, false);
         });
         els.btnDeleteAccountNo?.addEventListener('click', () => {
-            els.deleteAccountConfirm?.classList.add('hidden');
+            setPanelVisible(els.deleteAccountConfirm, false);
         });
         els.btnDeleteAccountYes?.addEventListener('click', async () => {
-            els.deleteAccountConfirm?.classList.add('hidden');
+            setPanelVisible(els.deleteAccountConfirm, false);
             await deleteCloudAccount();
         });
         els.btnDeleteReauth?.addEventListener('click', () => {

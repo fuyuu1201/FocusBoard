@@ -3402,8 +3402,15 @@ html[data-theme="architect"] .modal-header h1 {
     background: var(--danger);
 }
 
-.cloud-status-pill.is-locked .cloud-status-dot {
+.cloud-status-pill.is-locked .cloud-status-dot,
+.cloud-status-pill.is-setup .cloud-status-dot {
     background: var(--accent-secondary);
+}
+
+#cloud-sync-section [hidden],
+.cloud-e2ee-panel.hidden,
+.cloud-confirm-bar.hidden {
+    display: none !important;
 }
 
 .cloud-actions {

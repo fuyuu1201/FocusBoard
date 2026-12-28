@@ -1295,6 +1295,15 @@ test.describe('Cloud Sync', () => {
         await expect.poll(() => page.evaluate(() => window.__fbMock.config?.projectId)).toBe('fuyuu-study-sync');
         await page.locator('#btn-cloud-google').click();
         await expect(page.locator('#cloud-e2ee-setup-form')).toBeVisible();
+        // Only setup panel visible; status says Setup required; Sync now hidden
+        await expect(page.locator('#cloud-status-text')).toHaveText(/Setup required|Configuration requise/i);
+        await expect(page.locator('#btn-cloud-sync-now')).toBeHidden();
+        await expect(page.locator('#cloud-e2ee-unlock-form')).toBeHidden();
+        await expect(page.locator('#cloud-e2ee-recovery-form')).toBeHidden();
+        await expect(page.locator('#cloud-e2ee-reset-form')).toBeHidden();
+        await expect(page.locator('#cloud-e2ee-recovery-card')).toBeHidden();
+        await expect(page.locator('#cloud-delete-data-confirm')).toBeHidden();
+        await expect(page.locator('#cloud-delete-account-confirm')).toBeHidden();
 
         // 1. Verify password-manager autofill attributes & Show/Hide toggle
         const autofillMeta = await page.evaluate(() => {
@@ -1330,6 +1339,11 @@ test.describe('Cloud Sync', () => {
         await page.locator('#cloud-e2ee-setup-pass').fill('MyFirstPass!2026');
         await page.locator('#btn-cloud-e2ee-setup-submit').click();
         await expect(page.locator('#cloud-e2ee-recovery-card')).toBeVisible();
+        await expect(page.locator('#cloud-e2ee-setup-form')).toBeHidden();
+        await expect(page.locator('#cloud-e2ee-unlock-form')).toBeHidden();
+        await expect(page.locator('#cloud-e2ee-recovery-form')).toBeHidden();
+        await expect(page.locator('#cloud-e2ee-reset-form')).toBeHidden();
+        await expect(page.locator('#btn-cloud-sync-now')).toBeVisible();
         await expect(page.locator('#cloud-status-text')).toHaveText(/Synced|Synchronisé/);
         const recoveryKey = (await page.locator('#cloud-e2ee-rk-value').textContent()).trim();
         expect(recoveryKey).toMatch(/^[A-Z0-9]{4}(-[A-Z0-9]{4}){5}$/);
@@ -1346,8 +1360,12 @@ test.describe('Cloud Sync', () => {
         await expect(page.locator('#cloud-signed-out')).toBeVisible();
         await page.locator('#btn-cloud-google').click();
         await expect(page.locator('#cloud-e2ee-unlock-form')).toBeVisible();
-
-        // Wrong passphrase -> rejected without modifying remote doc
+        await expect(page.locator('#cloud-status-text')).toHaveText(/Vault locked|Coffre verrouillé/i);
+        await expect(page.locator('#btn-cloud-sync-now')).toBeHidden();
+        await expect(page.locator('#cloud-e2ee-setup-form')).toBeHidden();
+        await expect(page.locator('#cloud-e2ee-recovery-form')).toBeHidden();
+        await expect(page.locator('#cloud-e2ee-reset-form')).toBeHidden();
+        await expect(page.locator('#cloud-e2ee-recovery-card')).toBeHidden();
         const writesBeforeBad = await page.evaluate(() => window.__fbMock.writes.length);
         await page.locator('#cloud-e2ee-unlock-pass').fill('WrongPass-1234');
         await page.locator('#btn-cloud-e2ee-unlock-submit').click();
@@ -1357,6 +1375,10 @@ test.describe('Cloud Sync', () => {
         // 4. Recover with Recovery Key & set new passphrase
         await page.locator('#btn-cloud-e2ee-use-recovery').click();
         await expect(page.locator('#cloud-e2ee-recovery-form')).toBeVisible();
+        await expect(page.locator('#cloud-e2ee-setup-form')).toBeHidden();
+        await expect(page.locator('#cloud-e2ee-unlock-form')).toBeHidden();
+        await expect(page.locator('#cloud-e2ee-reset-form')).toBeHidden();
+        await expect(page.locator('#cloud-e2ee-recovery-card')).toBeHidden();
         await page.locator('#cloud-e2ee-recovery-key-input').fill(recoveryKey);
         await page.locator('#cloud-e2ee-recovery-new-pass').fill('NewRecovered!2026');
         await page.locator('#btn-cloud-e2ee-recovery-submit').click();
