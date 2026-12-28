@@ -94,8 +94,8 @@ Switch seamlessly between **two physical surfaces** (`Cork` / `Architect`) and *
 | **Photos & 35mm GIFs** | Drop, pick, or paste images straight onto the board. Static photos frame as **Polaroids** (with handwritten captions & proportional resize); animated GIFs frame as **35mm film strips** with `<canvas>` Pause/Play freezing. |
 | **Ambient Audio Deck** | Local file picker & drag-and-drop audio (`MP3`, `WAV`, `M4A`, `OGG`, `WebM`), seek/loop/volume controls, plus optional static playlist support via `audio/playlist.js`. |
 | **History, i18n & Backup** | Stacked 14-day bar chart & daily goal progress bars color-coded by subject, customizable daily goal (`0.5h–24h`), instant `FR` / `EN` switching, and full `.json` backup/restore (including subjects & `IndexedDB` blobs). |
-| **Optional Cloud Sync** | Cross-device sync via **Google** or **GitHub** (shared **Fuyuu Apps** account), zero analytics, lazy-loaded SDK (zero network requests when disabled), safe conflict merging with 30-day deletion tombstones. |
-| **Local-First & Hardened** | Zero telemetry, strict Content Security Policy, zero `innerHTML` sinks, 12-byte magic-header upload verification, and prototype-pollution-safe JSON imports. |
+| **Optional Cloud Sync** | Zero-knowledge E2EE (`PBKDF2-SHA256` 600k + `AES-256-GCM` + `gzip`) via **Google** or **GitHub** (shared **Fuyuu Apps** account), separate passphrase with password manager auto-save, one-time Recovery Key, GDPR cloud/account delete, and zero analytics. |
+| **Local-First & Hardened** | Self-hosted local fonts (zero external requests when offline), zero telemetry, strict Content Security Policy, zero `innerHTML` sinks, 12-byte magic-header upload verification, and prototype-pollution-safe JSON imports. |
 
 ---
 
@@ -119,11 +119,13 @@ Then open **[http://127.0.0.1:8000/](http://127.0.0.1:8000/)**.
 
 Cloud Sync is **100% opt-in** and disabled by default — anonymous/offline users make **zero** requests to Firebase or Google servers. When enabled from **Settings**:
 
-- **Sign in** with **Google** or **GitHub** using your shared **Fuyuu Apps** account (`fuyuu-study-sync`, Google Analytics disabled).
+- **Zero-knowledge client-side E2EE:** Every synced document is encrypted on your device before upload using a separate FocusBoard passphrase (`PBKDF2-SHA256`, 600,000 iterations) wrapping a random 256-bit DEK (`AES-256-GCM` + `gzip` compression, `schemaVersion: 2`). Only opaque ciphertext is stored in EU Firestore — nobody, not even the project admin, can read your notes, subjects, or history.
+- **Honest privacy:** Google or GitHub login is stored in Firebase Auth solely to identify your sync slot (`fuyuu-study-sync`, Spark plan, zero analytics/tracking). All synced app data in Firestore is unreadable ciphertext.
+- **Password manager auto-save & zero daily friction:** Uses a dedicated app-scoped username (`FocusBoard — <email>`) and standard autofill semantics so **Chrome, Safari, and Apple Passwords** can suggest, save, and auto-fill your FocusBoard passphrase separately from AnkiCreator. Once unlocked on a device, the key stays cached in `IndexedDB` as a non-extractable `CryptoKey` (wiped on sign-out). A one-time printable/downloadable **Recovery Key** lets you recover your encrypted vault if you forget your passphrase.
 - **What syncs:** sticky notes (with 30-day deletion tombstones), daily study history & daily goal, custom subjects & per-subject history, theme/mode/language, and timer preferences.
 - **What stays local:** heavy binary media stored in `IndexedDB` — Polaroid photos, 35mm GIFs, and local audio files — never leave your device.
-- **Offline & sign-out safe:** FocusBoard works offline or behind school/ad-blocker filters and silently falls back to local storage. Signing out **never** deletes local data.
-- **Web version only:** Cloud Sync is automatically disabled when opening `index.html` directly over `file://`.
+- **GDPR deletion:** Expand **Delete my cloud data (GDPR)** inside Settings to permanently erase either FocusBoard's cloud document or your entire cloud account (both FocusBoard and AnkiCreator cloud documents + your Firebase Auth account) with two-step confirmation. Local browser data is **never** deleted.
+- **Offline, sign-out & `file://` safe:** FocusBoard works offline or behind school/ad-blocker filters and silently falls back to local storage. All 7 fonts are self-hosted locally in `fonts/`. Opening `index.html` directly over `file://` cleanly disables Cloud Sync.
 
 ---
 
