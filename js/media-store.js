@@ -47,14 +47,24 @@ window.WorkApp = window.WorkApp || {};
 
     const putBlob = async (id, blob) => {
         if (!id || !(blob instanceof Blob)) return;
-        await runTx('readwrite', (store) => store.put({ id, blob, updatedAt: Date.now() }));
+        const buffer = await blob.arrayBuffer();
+        const data = new Uint8Array(buffer);
+        const mime = blob.type || 'application/octet-stream';
+        await runTx('readwrite', (store) => store.put({ id, data, mime, updatedAt: Date.now() }));
     };
 
     const getBlob = async (id) => {
         if (!id) return null;
         try {
             const record = await runTx('readonly', (store) => store.get(id));
-            return record?.blob || null;
+            if (!record) return null;
+            if (record.data instanceof Uint8Array || record.data instanceof ArrayBuffer) {
+                return new Blob([record.data], { type: record.mime || 'image/png' });
+            }
+            if (record.blob instanceof Blob) {
+                return record.blob;
+            }
+            return null;
         } catch {
             return null;
         }

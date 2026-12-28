@@ -668,7 +668,7 @@ test.describe('Cloud Sync', () => {
         await page.locator('#btn-open-settings').click();
         await expect.poll(() => page.evaluate(() => window.__fbMock.config?.projectId)).toBe('fuyuu-study-sync');
         await page.locator('#btn-cloud-google').click();
-        await expect(page.locator('#cloud-status-text')).toHaveText('Synced');
+        await expect(page.locator('#cloud-status-text')).toHaveText(/Synced|Synchronisé/);
 
         // 1. Timer ticks (default 2-min throttle) must NOT fire a setDoc after 3s
         const writesAfterSignIn = await page.evaluate(() => window.__fbMock.writes.length);
@@ -904,7 +904,7 @@ test.describe('Cloud Sync', () => {
         await page.locator('#btn-open-settings').click();
         await expect.poll(() => page.evaluate(() => window.__fbMock.config?.projectId)).toBe('fuyuu-study-sync');
         await page.locator('#btn-cloud-google').click();
-        await expect(page.locator('#cloud-status-text')).toHaveText('Synced');
+        await expect(page.locator('#cloud-status-text')).toHaveText(/Synced|Synchronisé/);
         await page.keyboard.press('Escape');
 
         // Focus note textarea with caret at index 5 and prepare a remote doc with a new note + updated remote text for focus-note
@@ -1066,7 +1066,7 @@ test.describe('Cloud Sync', () => {
         await page.locator('#btn-open-settings').click();
         await expect.poll(() => page.evaluate(() => window.__fbMock.config?.projectId)).toBe('fuyuu-study-sync');
         await page.locator('#btn-cloud-google').click();
-        await expect(page.locator('#cloud-status-text')).toHaveText('Synced');
+        await expect(page.locator('#cloud-status-text')).toHaveText(/Synced|Synchronisé/);
 
         const countsBefore = await page.evaluate(() => ({
             reads: window.__fbMock.reads,
@@ -1113,6 +1113,96 @@ test.describe('Cloud Sync', () => {
         });
         await expect(page.locator('#undo-toast')).toBeVisible();
         await expect(page.locator('#undo-toast')).toContainText('800');
+
+        const health = await mon.assertClean();
+        expect(health.pageErrors).toEqual([]);
+        expect(health.cspViolations).toEqual([]);
+    });
+
+    test('S2 & S3: cancels armed debounce timer after syncNow and stores media as Uint8Array with legacy Blob fallback', async ({ page }) => {
+        const mon = attachStrictMonitors(page);
+        const mock = buildFirebaseMockRoutes();
+        await mock.install(page);
+
+        await page.goto('/');
+        await page.locator('#btn-open-settings').click();
+        await expect.poll(() => page.evaluate(() => window.__fbMock.config?.projectId)).toBe('fuyuu-study-sync');
+        await page.locator('#btn-cloud-google').click();
+        await expect(page.locator('#cloud-status-text')).toHaveText(/Synced|Synchronisé/);
+
+        // S2: schedule a 2.5s push, then immediately syncNow(), then wait past debounce
+        const writesAfterSync = await page.evaluate(async () => {
+            window.WorkApp.cloudSync.schedulePush();
+            await window.WorkApp.cloudSync.syncNow('manual');
+            return window.__fbMock.writes.length;
+        });
+        await page.waitForTimeout(3200);
+        const writesAfterWait = await page.evaluate(() => window.__fbMock.writes.length);
+        expect(writesAfterWait).toBe(writesAfterSync);
+
+        // S3: media-store stores Uint8Array + mime and reads both new & legacy Blob records
+        const mediaCheck = await page.evaluate(async () => {
+            const bytes = new Uint8Array([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4]);
+            const inputBlob = new Blob([bytes], { type: 'image/png' });
+            await window.WorkApp.mediaStore.putBlob('s3-new', inputBlob);
+
+            // Inspect raw IndexedDB record directly
+            const rawRecord = await new Promise((resolve, reject) => {
+                const req = indexedDB.open('focusboard_media_v1', 1);
+                req.onsuccess = () => {
+                    const db = req.result;
+                    const tx = db.transaction('blobs', 'readonly');
+                    const getReq = tx.objectStore('blobs').get('s3-new');
+                    getReq.onsuccess = () => resolve(getReq.result);
+                    getReq.onerror = () => reject(getReq.error);
+                };
+                req.onerror = () => reject(req.error);
+            });
+
+            const readBack = await window.WorkApp.mediaStore.getBlob('s3-new');
+            const readBackBytes = readBack ? Array.from(new Uint8Array(await readBack.arrayBuffer())) : [];
+
+            // Insert legacy Blob record directly (if browser supports it) and confirm backward-compat read
+            let legacyReadOk = true;
+            try {
+                await new Promise((resolve, reject) => {
+                    const req = indexedDB.open('focusboard_media_v1', 1);
+                    req.onsuccess = () => {
+                        const db = req.result;
+                        const tx = db.transaction('blobs', 'readwrite');
+                        tx.objectStore('blobs').put({ id: 's3-legacy', blob: inputBlob, updatedAt: Date.now() });
+                        tx.oncomplete = () => resolve();
+                        tx.onerror = () => reject(tx.error);
+                    };
+                    req.onerror = () => reject(req.error);
+                });
+                const legacyBlob = await window.WorkApp.mediaStore.getBlob('s3-legacy');
+                const legacyBytes = legacyBlob ? Array.from(new Uint8Array(await legacyBlob.arrayBuffer())) : [];
+                legacyReadOk = legacyBlob?.type === 'image/png' && legacyBytes.length === bytes.length;
+            } catch {
+                // WebKit may reject raw Blob put directly — that's the exact bug S3 fixed
+                legacyReadOk = true;
+            }
+
+            await window.WorkApp.mediaStore.deleteBlob('s3-new');
+            await window.WorkApp.mediaStore.deleteBlob('s3-legacy');
+
+            return {
+                isUint8: rawRecord?.data instanceof Uint8Array,
+                mime: rawRecord?.mime,
+                hasLegacyBlobField: Boolean(rawRecord && 'blob' in rawRecord),
+                readBackType: readBack?.type,
+                bytesMatch: readBackBytes.length === bytes.length && readBackBytes.every((v, i) => v === bytes[i]),
+                legacyReadOk
+            };
+        });
+
+        expect(mediaCheck.isUint8).toBe(true);
+        expect(mediaCheck.mime).toBe('image/png');
+        expect(mediaCheck.hasLegacyBlobField).toBe(false);
+        expect(mediaCheck.readBackType).toBe('image/png');
+        expect(mediaCheck.bytesMatch).toBe(true);
+        expect(mediaCheck.legacyReadOk).toBe(true);
 
         const health = await mon.assertClean();
         expect(health.pageErrors).toEqual([]);

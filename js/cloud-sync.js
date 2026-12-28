@@ -581,10 +581,9 @@ window.WorkApp = window.WorkApp || {};
         scheduledPushAt = 0;
     };
 
-    const pushPayload = async (payload, showUserFeedback = false) => {
+    const pushPayload = async (payload, showUserFeedback = false, expectedVersion = dirtyVersion) => {
         if (!resolvedSdk || !currentUser || !hasOptedIn || isFileProtocol()) return false;
         const pushUid = currentUser.uid;
-        const pushedVersion = dirtyVersion;
         const sizeBytes = estimatePayloadBytes(payload);
         if (sizeBytes > MAX_CLOUD_PAYLOAD_BYTES) {
             const sizeKb = Math.round(sizeBytes / 1024);
@@ -601,12 +600,14 @@ window.WorkApp = window.WorkApp || {};
             await resolvedSdk.setDoc(ref, payload);
             if (!currentUser || currentUser.uid !== pushUid || !hasOptedIn) return false;
             lastPushAt = Date.now();
-            if (dirtyVersion === pushedVersion) {
+            if (dirtyVersion === expectedVersion) {
+                clearScheduledPush();
                 isDirty = false;
                 setStatus('synced');
             } else {
                 // Newer edit happened while setDoc was in flight
                 isDirty = true;
+                if (!debounceTimerId) schedulePush();
             }
             return true;
         } catch (err) {
@@ -674,6 +675,7 @@ window.WorkApp = window.WorkApp || {};
                 if (!currentUser || currentUser.uid !== syncUid || !hasOptedIn) return false;
                 lastPullAt = Date.now();
 
+                const versionAtSnapshot = dirtyVersion;
                 const localPayload = buildLocalPayload();
                 if (snap && snap.exists()) {
                     const remoteData = snap.data();
@@ -682,16 +684,19 @@ window.WorkApp = window.WorkApp || {};
                     applyMergedStateToStore(merged);
 
                     if (canonicalizeForDiff(merged) !== canonicalizeForDiff(remoteSanitized) || isDirty) {
-                        const pushed = await pushPayload(merged, reason === 'manual');
+                        const pushed = await pushPayload(merged, reason === 'manual', versionAtSnapshot);
                         return pushed;
                     }
-                    isDirty = false;
+                    if (dirtyVersion === versionAtSnapshot) {
+                        clearScheduledPush();
+                        isDirty = false;
+                    }
                     setStatus('synced');
                     return true;
                 }
 
                 // First upload for this account
-                const pushed = await pushPayload(localPayload, reason === 'manual');
+                const pushed = await pushPayload(localPayload, reason === 'manual', versionAtSnapshot);
                 return pushed;
             } catch (err) {
                 if (!currentUser || currentUser.uid !== syncUid || !hasOptedIn) return false;
