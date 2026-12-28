@@ -280,7 +280,7 @@ test.describe('Cloud Sync', () => {
         await page.locator('[data-lang-choice="en"]').click();
         await expect(page.locator('#btn-cloud-google')).toContainText('Continue with Google');
         await expect(page.locator('#btn-cloud-github')).toContainText('Continue with GitHub');
-        await expect(page.locator('#cloud-local-note')).toContainText('remain stored locally');
+        await expect(page.locator('#cloud-local-note')).toContainText('stay local');
 
         // Close & cycle all 4 theme/mode combos, re-checking visibility & no errors
         await page.keyboard.press('Escape');
@@ -1345,6 +1345,7 @@ test.describe('Cloud Sync', () => {
         await expect(page.locator('#cloud-e2ee-reset-form')).toBeHidden();
         await expect(page.locator('#btn-cloud-sync-now')).toBeVisible();
         await expect(page.locator('#cloud-status-text')).toHaveText(/Synced|Synchronisé/);
+        await expect(page.locator('#cloud-feedback')).toBeHidden();
         const recoveryKey = (await page.locator('#cloud-e2ee-rk-value').textContent()).trim();
         expect(recoveryKey).toMatch(/^[A-Z0-9]{4}(-[A-Z0-9]{4}){5}$/);
         await page.locator('#btn-cloud-e2ee-rk-done').click();
@@ -1370,6 +1371,12 @@ test.describe('Cloud Sync', () => {
         await page.locator('#cloud-e2ee-unlock-pass').fill('WrongPass-1234');
         await page.locator('#btn-cloud-e2ee-unlock-submit').click();
         await expect(page.locator('#cloud-e2ee-unlock-pass')).toHaveAttribute('aria-invalid', 'true');
+        await expect(page.locator('#cloud-feedback')).toBeVisible();
+        const fbBox = await page.locator('#cloud-feedback').boundingBox();
+        const unlockBox = await page.locator('#cloud-e2ee-unlock-form').boundingBox();
+        const gdprBox = await page.locator('#cloud-danger-zone').boundingBox();
+        expect(fbBox.y).toBeLessThan(unlockBox.y);
+        expect(fbBox.y).toBeLessThan(gdprBox.y);
         expect(await page.evaluate(() => window.__fbMock.writes.length)).toBe(writesBeforeBad);
 
         // 4. Recover with Recovery Key & set new passphrase

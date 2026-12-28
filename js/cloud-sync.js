@@ -410,6 +410,7 @@ window.WorkApp = window.WorkApp || {};
         fileNotice: document.getElementById('cloud-file-notice'),
         signedOutBox: document.getElementById('cloud-signed-out'),
         signedInBox: document.getElementById('cloud-signed-in'),
+        vaultBody: document.getElementById('cloud-vault-body'),
         btnGoogle: document.getElementById('btn-cloud-google'),
         btnGithub: document.getElementById('btn-cloud-github'),
         btnSyncNow: document.getElementById('btn-cloud-sync-now'),
@@ -523,14 +524,16 @@ window.WorkApp = window.WorkApp || {};
         els.fileNotice?.classList.toggle('hidden', !fileMode);
 
         if (fileMode) {
-            els.signedOutBox?.classList.add('hidden');
-            els.signedInBox?.classList.add('hidden');
+            setPanelVisible(els.signedOutBox, false);
+            setPanelVisible(els.signedInBox, false);
+            setPanelVisible(els.vaultBody, false);
             return;
         }
 
         const signedIn = Boolean(currentUser);
-        els.signedOutBox?.classList.toggle('hidden', signedIn);
-        els.signedInBox?.classList.toggle('hidden', !signedIn);
+        setPanelVisible(els.signedOutBox, !signedIn);
+        setPanelVisible(els.signedInBox, signedIn);
+        setPanelVisible(els.vaultBody, signedIn);
 
         if (els.btnGoogle) els.btnGoogle.disabled = isLoadingSdk;
         if (els.btnGithub) els.btnGithub.disabled = isLoadingSdk;
@@ -957,7 +960,7 @@ window.WorkApp = window.WorkApp || {};
 
             if (setupInput) setupInput.value = '';
             const pushed = await pushPayload(merged, true);
-            if (pushed) showFeedback('cloudE2eeSetupSuccess', 'success');
+            if (pushed) clearFeedback();
             cryptoMod.saveToBrowserPasswordManager(getVaultUsername(), passphrase).catch(() => {});
             return pushed;
         } catch {
@@ -1105,7 +1108,7 @@ window.WorkApp = window.WorkApp || {};
             showResetForm = false;
             if (passInput) passInput.value = '';
             const pushed = await pushPayload(buildLocalPayload(), true);
-            if (pushed) showFeedback('cloudE2eeResetSuccess', 'success');
+            if (pushed) clearFeedback();
             cryptoMod.saveToBrowserPasswordManager(getVaultUsername(), newPassphrase).catch(() => {});
             return pushed;
         } catch {

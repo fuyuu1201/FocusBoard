@@ -483,33 +483,40 @@
 
                     <div id="cloud-signed-in" class="cloud-signed-in hidden">
                         <div class="cloud-account-bar">
-                            <div class="cloud-user-meta">
-                                <span id="cloud-user-email" class="cloud-user-email"></span>
-                                <span id="cloud-provider-badge" class="cloud-provider-pill"></span>
+                            <div class="cloud-account-info">
+                                <div class="cloud-user-meta">
+                                    <span id="cloud-user-email" class="cloud-user-email"></span>
+                                    <span id="cloud-provider-badge" class="cloud-provider-pill"></span>
+                                </div>
+                                <span id="cloud-status-badge" class="cloud-status-pill is-synced" role="status" aria-live="polite">
+                                    <span class="cloud-status-dot" aria-hidden="true"></span>
+                                    <span id="cloud-status-text" data-i18n="cloudStatusSynced">Synchronisé</span>
+                                </span>
                             </div>
-                            <span id="cloud-status-badge" class="cloud-status-pill is-synced" role="status" aria-live="polite">
-                                <span class="cloud-status-dot" aria-hidden="true"></span>
-                                <span id="cloud-status-text" data-i18n="cloudStatusSynced">Synchronisé</span>
-                            </span>
+                            <div class="cloud-actions">
+                                <button type="button" id="btn-cloud-sync-now" class="small-btn" data-i18n="cloudSyncNow">Synchroniser</button>
+                                <button type="button" id="btn-cloud-signout" class="small-btn cloud-ghost-btn" data-i18n="cloudSignOut">Se déconnecter</button>
+                            </div>
                         </div>
-                        <div class="cloud-actions">
-                            <button type="button" id="btn-cloud-sync-now" class="small-btn" data-i18n="cloudSyncNow">Synchroniser</button>
-                            <button type="button" id="btn-cloud-signout" class="small-btn" data-i18n="cloudSignOut">Se déconnecter</button>
-                        </div>
+                    </div>
 
+                    <!-- Feedback placed directly below account/auth bar and ABOVE active E2EE panel & GDPR -->
+                    <p id="cloud-feedback" class="import-feedback cloud-feedback hidden" role="status" aria-live="polite"></p>
+
+                    <div id="cloud-vault-body" class="cloud-vault-body hidden" hidden>
                         <!-- E2EE: Setup new vault passphrase -->
                         <form id="cloud-e2ee-setup-form" class="cloud-e2ee-panel hidden" hidden method="post" autocomplete="on" aria-labelledby="cloud-e2ee-setup-title">
                             <p id="cloud-e2ee-setup-title" class="cloud-e2ee-title" data-i18n="cloudE2eeSetupTitle">Protège tes données avec un mot de passe de chiffrement</p>
                             <p id="cloud-e2ee-setup-desc" class="cloud-e2ee-desc" data-i18n="cloudE2eeSetupDesc">Tes notes et ton historique sont chiffrés sur cet appareil avant d’être envoyés. Personne — pas même le développeur — ne peut les lire.</p>
                             <div class="cloud-e2ee-field">
-                                <label for="cloud-e2ee-setup-username" class="cloud-e2ee-label" data-i18n="cloudE2eeVaultLabel">Entrée du coffre</label>
+                                <label for="cloud-e2ee-setup-username" class="cloud-e2ee-label cloud-e2ee-label-muted" data-i18n="cloudE2eeVaultLabel">Entrée du coffre</label>
                                 <input type="text" id="cloud-e2ee-setup-username" name="username" class="cloud-e2ee-input cloud-e2ee-username" autocomplete="username" readonly spellcheck="false" autocorrect="off" autocapitalize="none" tabindex="-1">
                             </div>
                             <div class="cloud-e2ee-field">
                                 <label for="cloud-e2ee-setup-pass" class="cloud-e2ee-label" data-i18n="cloudE2eeNewPassLabel">Mot de passe de chiffrement FocusBoard (8+ caractères)</label>
                                 <div class="cloud-e2ee-pass-row">
                                     <input type="password" id="cloud-e2ee-setup-pass" name="new-password" class="cloud-e2ee-input" autocomplete="new-password" minlength="8" maxlength="256" required enterkeyhint="done" aria-describedby="cloud-e2ee-autofill-hint">
-                                    <button type="button" class="small-btn cloud-e2ee-toggle-pass" data-target="cloud-e2ee-setup-pass" aria-pressed="false" data-i18n="cloudE2eeShow">Afficher</button>
+                                    <button type="button" class="small-btn cloud-ghost-btn cloud-e2ee-toggle-pass" data-target="cloud-e2ee-setup-pass" aria-pressed="false" data-i18n="cloudE2eeShow">Afficher</button>
                                 </div>
                                 <span id="cloud-e2ee-autofill-hint" class="cloud-e2ee-hint" data-i18n="cloudE2eeAutofillHint">Astuce : laisse Safari, Chrome ou Apple Passwords suggérer et enregistrer un mot de passe fort pour ne pas avoir à le retenir.</span>
                             </div>
@@ -521,14 +528,14 @@
                             <p id="cloud-e2ee-unlock-title" class="cloud-e2ee-title" data-i18n="cloudE2eeUnlockTitle">Déverrouille ton coffre chiffré FocusBoard</p>
                             <p class="cloud-e2ee-desc" data-i18n="cloudE2eeUnlockDesc">Saisis ton mot de passe FocusBoard pour déchiffrer tes données sur cet appareil.</p>
                             <div class="cloud-e2ee-field">
-                                <label for="cloud-e2ee-unlock-username" class="cloud-e2ee-label" data-i18n="cloudE2eeVaultLabel">Entrée du coffre</label>
+                                <label for="cloud-e2ee-unlock-username" class="cloud-e2ee-label cloud-e2ee-label-muted" data-i18n="cloudE2eeVaultLabel">Entrée du coffre</label>
                                 <input type="text" id="cloud-e2ee-unlock-username" name="username" class="cloud-e2ee-input cloud-e2ee-username" autocomplete="username" readonly spellcheck="false" autocorrect="off" autocapitalize="none" tabindex="-1">
                             </div>
                             <div class="cloud-e2ee-field">
                                 <label for="cloud-e2ee-unlock-pass" class="cloud-e2ee-label" data-i18n="cloudE2eePassLabel">Mot de passe FocusBoard</label>
                                 <div class="cloud-e2ee-pass-row">
                                     <input type="password" id="cloud-e2ee-unlock-pass" name="password" class="cloud-e2ee-input" autocomplete="current-password" required enterkeyhint="done">
-                                    <button type="button" class="small-btn cloud-e2ee-toggle-pass" data-target="cloud-e2ee-unlock-pass" aria-pressed="false" data-i18n="cloudE2eeShow">Afficher</button>
+                                    <button type="button" class="small-btn cloud-ghost-btn cloud-e2ee-toggle-pass" data-target="cloud-e2ee-unlock-pass" aria-pressed="false" data-i18n="cloudE2eeShow">Afficher</button>
                                 </div>
                             </div>
                             <div class="cloud-e2ee-btn-row">
@@ -544,7 +551,7 @@
                         <form id="cloud-e2ee-recovery-form" class="cloud-e2ee-panel hidden" hidden method="post" autocomplete="on" aria-labelledby="cloud-e2ee-recovery-title">
                             <p id="cloud-e2ee-recovery-title" class="cloud-e2ee-title" data-i18n="cloudE2eeRecoverTitle">Récupérer le coffre avec ta clé</p>
                             <div class="cloud-e2ee-field">
-                                <label for="cloud-e2ee-recovery-username" class="cloud-e2ee-label" data-i18n="cloudE2eeVaultLabel">Entrée du coffre</label>
+                                <label for="cloud-e2ee-recovery-username" class="cloud-e2ee-label cloud-e2ee-label-muted" data-i18n="cloudE2eeVaultLabel">Entrée du coffre</label>
                                 <input type="text" id="cloud-e2ee-recovery-username" name="username" class="cloud-e2ee-input cloud-e2ee-username" autocomplete="username" readonly spellcheck="false" autocorrect="off" autocapitalize="none" tabindex="-1">
                             </div>
                             <div class="cloud-e2ee-field">
@@ -555,12 +562,12 @@
                                 <label for="cloud-e2ee-recovery-new-pass" class="cloud-e2ee-label" data-i18n="cloudE2eeNewPassLabel">Nouveau mot de passe FocusBoard (8+ caractères)</label>
                                 <div class="cloud-e2ee-pass-row">
                                     <input type="password" id="cloud-e2ee-recovery-new-pass" name="new-password" class="cloud-e2ee-input" autocomplete="new-password" minlength="8" maxlength="256" required enterkeyhint="done">
-                                    <button type="button" class="small-btn cloud-e2ee-toggle-pass" data-target="cloud-e2ee-recovery-new-pass" aria-pressed="false" data-i18n="cloudE2eeShow">Afficher</button>
+                                    <button type="button" class="small-btn cloud-ghost-btn cloud-e2ee-toggle-pass" data-target="cloud-e2ee-recovery-new-pass" aria-pressed="false" data-i18n="cloudE2eeShow">Afficher</button>
                                 </div>
                             </div>
                             <div class="cloud-e2ee-btn-row">
                                 <button type="submit" id="btn-cloud-e2ee-recovery-submit" class="small-btn cloud-e2ee-primary-btn" data-i18n="cloudE2eeRecoverSubmit">Déverrouiller et changer le mot de passe</button>
-                                <button type="button" id="btn-cloud-e2ee-recovery-cancel" class="small-btn" data-i18n="cancel">Annuler</button>
+                                <button type="button" id="btn-cloud-e2ee-recovery-cancel" class="small-btn cloud-ghost-btn" data-i18n="cancel">Annuler</button>
                             </div>
                         </form>
 
@@ -569,19 +576,19 @@
                             <p id="cloud-e2ee-reset-title" class="cloud-e2ee-title" data-i18n="cloudE2eeResetTitle">Réinitialiser le coffre Cloud</p>
                             <p class="cloud-e2ee-desc" data-i18n="cloudE2eeResetWarn">L’ancien coffre chiffré illisible sera remplacé par les données actuellement présentes sur cet appareil. Tes données locales restent intactes.</p>
                             <div class="cloud-e2ee-field">
-                                <label for="cloud-e2ee-reset-username" class="cloud-e2ee-label" data-i18n="cloudE2eeVaultLabel">Entrée du coffre</label>
+                                <label for="cloud-e2ee-reset-username" class="cloud-e2ee-label cloud-e2ee-label-muted" data-i18n="cloudE2eeVaultLabel">Entrée du coffre</label>
                                 <input type="text" id="cloud-e2ee-reset-username" name="username" class="cloud-e2ee-input cloud-e2ee-username" autocomplete="username" readonly spellcheck="false" autocorrect="off" autocapitalize="none" tabindex="-1">
                             </div>
                             <div class="cloud-e2ee-field">
                                 <label for="cloud-e2ee-reset-new-pass" class="cloud-e2ee-label" data-i18n="cloudE2eeNewPassLabel">Nouveau mot de passe FocusBoard (8+ caractères)</label>
                                 <div class="cloud-e2ee-pass-row">
                                     <input type="password" id="cloud-e2ee-reset-new-pass" name="new-password" class="cloud-e2ee-input" autocomplete="new-password" minlength="8" maxlength="256" required enterkeyhint="done">
-                                    <button type="button" class="small-btn cloud-e2ee-toggle-pass" data-target="cloud-e2ee-reset-new-pass" aria-pressed="false" data-i18n="cloudE2eeShow">Afficher</button>
+                                    <button type="button" class="small-btn cloud-ghost-btn cloud-e2ee-toggle-pass" data-target="cloud-e2ee-reset-new-pass" aria-pressed="false" data-i18n="cloudE2eeShow">Afficher</button>
                                 </div>
                             </div>
                             <div class="cloud-e2ee-btn-row">
                                 <button type="submit" id="btn-cloud-e2ee-reset-submit" class="small-btn is-danger" data-i18n="cloudE2eeResetConfirm">Réinitialiser et chiffrer</button>
-                                <button type="button" id="btn-cloud-e2ee-reset-cancel" class="small-btn" data-i18n="cancel">Annuler</button>
+                                <button type="button" id="btn-cloud-e2ee-reset-cancel" class="small-btn cloud-ghost-btn" data-i18n="cancel">Annuler</button>
                             </div>
                         </form>
 
@@ -591,13 +598,13 @@
                             <p class="cloud-e2ee-desc" data-i18n="cloudE2eeRkDesc">Si tu oublies ton mot de passe FocusBoard, cette clé permet de récupérer tes données chiffrées.</p>
                             <code id="cloud-e2ee-rk-value" class="cloud-e2ee-rk-code"></code>
                             <div class="cloud-e2ee-btn-row">
-                                <button type="button" id="btn-cloud-e2ee-rk-copy" class="small-btn" data-i18n="cloudE2eeRkCopy">Copier</button>
-                                <button type="button" id="btn-cloud-e2ee-rk-download" class="small-btn" data-i18n="cloudE2eeRkDownload">Télécharger .txt</button>
+                                <button type="button" id="btn-cloud-e2ee-rk-copy" class="small-btn cloud-e2ee-primary-btn" data-i18n="cloudE2eeRkCopy">Copier</button>
+                                <button type="button" id="btn-cloud-e2ee-rk-download" class="small-btn cloud-ghost-btn" data-i18n="cloudE2eeRkDownload">Télécharger .txt</button>
                                 <button type="button" id="btn-cloud-e2ee-rk-done" class="small-btn cloud-e2ee-primary-btn" data-i18n="cloudE2eeRkSaved">Je l’ai enregistrée</button>
                             </div>
                         </div>
 
-                        <!-- GDPR Privacy & Deletion -->
+                        <!-- Quiet GDPR Privacy & Deletion disclosure -->
                         <details id="cloud-danger-zone" class="cloud-danger-zone">
                             <summary data-i18n="cloudGdprSummary">Supprimer mes données Cloud (RGPD)</summary>
                             <div class="cloud-danger-body">
@@ -610,14 +617,14 @@
                                     <span data-i18n="cloudDeleteAppConfirmMsg">Effacer définitivement la sauvegarde chiffrée FocusBoard sur le Cloud ?</span>
                                     <div class="cloud-e2ee-btn-row">
                                         <button type="button" id="btn-cloud-delete-data-yes" class="small-btn is-danger" data-i18n="cloudDeleteConfirmYes">Oui, supprimer</button>
-                                        <button type="button" id="btn-cloud-delete-data-no" class="small-btn" data-i18n="cancel">Annuler</button>
+                                        <button type="button" id="btn-cloud-delete-data-no" class="small-btn cloud-ghost-btn" data-i18n="cancel">Annuler</button>
                                     </div>
                                 </div>
                                 <div id="cloud-delete-account-confirm" class="cloud-confirm-bar hidden" hidden>
                                     <span data-i18n="cloudDeleteAccountConfirmMsg">Effacer FocusBoard + AnkiCreator sur le Cloud ET supprimer ton compte Google/GitHub de Fuyuu Apps ?</span>
                                     <div class="cloud-e2ee-btn-row">
                                         <button type="button" id="btn-cloud-delete-account-yes" class="small-btn is-danger" data-i18n="cloudDeleteConfirmYes">Oui, supprimer</button>
-                                        <button type="button" id="btn-cloud-delete-account-no" class="small-btn" data-i18n="cancel">Annuler</button>
+                                        <button type="button" id="btn-cloud-delete-account-no" class="small-btn cloud-ghost-btn" data-i18n="cancel">Annuler</button>
                                     </div>
                                 </div>
                                 <button type="button" id="btn-cloud-delete-reauth" class="small-btn is-danger hidden" hidden data-i18n="cloudDeleteReauthBtn">Confirmer mon identité et supprimer le compte</button>
@@ -625,9 +632,7 @@
                         </details>
                     </div>
 
-                    <p id="cloud-feedback" class="import-feedback cloud-feedback hidden" role="status" aria-live="polite"></p>
-                    <p id="cloud-privacy-note" class="cloud-local-note" data-i18n="cloudPrivacyNote">Google/GitHub sert uniquement à identifier ton espace. Tes données sont chiffrées de bout en bout sur cet appareil avant envoi — personne (pas même le développeur) ne peut les lire.</p>
-                    <p id="cloud-local-note" class="cloud-local-note" data-i18n="cloudLocalMediaNote">Les photos Polaroid, GIFs 35mm et fichiers audio restent stockés localement sur cet appareil.</p>
+                    <p id="cloud-local-note" class="cloud-local-note" data-i18n="cloudFooterNote">Chiffré de bout en bout sur cet appareil (Google/GitHub identifie uniquement ton espace — personne, pas même le développeur, ne peut lire tes données). Photos Polaroid, GIFs 35mm et fichiers audio restent locaux.</p>
                 </div>
             </div>
 
