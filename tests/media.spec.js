@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { createTestPng, createTestGif, attachStrictMonitors } = require('./helpers');
+const { createTestPng, createTestGif, createTestWav, attachStrictMonitors } = require('./helpers');
 
 test.describe('Photos, GIFs & IndexedDB Persistence', () => {
     test('upload photo & GIF, theme framing, resize, caption, pause/play, reload & delete cleanup', async ({ page }) => {
@@ -138,6 +138,105 @@ test.describe('Photos, GIFs & IndexedDB Persistence', () => {
         await expect(page.locator('.media-note')).toHaveCount(12);
         await expect(page.locator('#undo-toast')).toBeVisible();
         await expect(page.locator('#undo-toast')).toContainText('12 photos/GIFs max');
+
+        const health = await mon.assertClean();
+        expect(health.consoleErrors).toEqual([]);
+        expect(health.pageErrors).toEqual([]);
+        expect(health.cspViolations).toEqual([]);
+        expect(health.failedRequests).toEqual([]);
+    });
+});
+
+test.describe('Audio Playlist Persistence, Reordering & Deletion', () => {
+    test('persists local tracks across reload, supports pointer & keyboard reorder, and cleans IndexedDB on delete', async ({ page }) => {
+        const mon = attachStrictMonitors(page);
+        await page.goto('/');
+
+        const wav = createTestWav(0.2);
+        await page.locator('#audio-file-input').setInputFiles([
+            { name: 'Alpha.wav', mimeType: 'audio/wav', buffer: wav },
+            { name: 'Beta.wav', mimeType: 'audio/wav', buffer: wav },
+            { name: 'Gamma.wav', mimeType: 'audio/wav', buffer: wav }
+        ]);
+
+        const items = page.locator('.playlist-item');
+        await expect(items).toHaveCount(3);
+        await expect(items.nth(0)).toContainText('1. Alpha');
+        await expect(items.nth(1)).toContainText('2. Beta');
+        await expect(items.nth(2)).toContainText('3. Gamma');
+
+        // Wait for IndexedDB writes to settle
+        await expect.poll(async () => {
+            return await page.evaluate(() => window.WorkApp.player.getStoredAudioKeys());
+        }).toHaveLength(3);
+
+        // Pointer drag: drag Gamma (index 2) to top (before Alpha)
+        const gammaHandle = items.nth(2).locator('.playlist-drag-handle');
+        const alphaBox = await items.nth(0).boundingBox();
+        const gammaBox = await gammaHandle.boundingBox();
+        await page.mouse.move(gammaBox.x + gammaBox.width / 2, gammaBox.y + gammaBox.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(alphaBox.x + alphaBox.width / 2, alphaBox.y + 4, { steps: 6 });
+        await expect(page.locator('#playlist-container')).toHaveAttribute('data-drop', 'true');
+        await page.mouse.up();
+
+        await expect(items.nth(0)).toContainText('1. Gamma');
+        await expect(items.nth(1)).toContainText('2. Alpha');
+        await expect(items.nth(2)).toContainText('3. Beta');
+
+        // Keyboard reorder: grab Gamma (index 0) with Space, move down with ArrowDown, drop with Space
+        const firstHandle = items.nth(0).locator('.playlist-drag-handle');
+        await firstHandle.focus();
+        await page.keyboard.press('Space');
+        await expect(firstHandle).toHaveAttribute('aria-pressed', 'true');
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('Space');
+        await expect(firstHandle).toHaveAttribute('aria-pressed', 'false');
+
+        await expect(items.nth(0)).toContainText('1. Alpha');
+        await expect(items.nth(1)).toContainText('2. Gamma');
+        await expect(items.nth(2)).toContainText('3. Beta');
+
+        // Select Beta so we verify active track restoration across reload
+        await items.nth(2).locator('.playlist-track-btn').click();
+        await expect(page.locator('#track-title')).toHaveText('Beta');
+
+        // Reload and verify order, active track, and audio blob hydration
+        await page.reload();
+        await expect(items).toHaveCount(3);
+        await expect(items.nth(0)).toContainText('1. Alpha');
+        await expect(items.nth(1)).toContainText('2. Gamma');
+        await expect(items.nth(2)).toContainText('3. Beta');
+        await expect(items.nth(2)).toHaveClass(/active/);
+        await expect(page.locator('#track-title')).toHaveText('Beta');
+
+        // Delete middle track (Gamma) and verify active track (Beta) stays active
+        await items.nth(1).locator('.playlist-delete-btn').click();
+        await expect(items).toHaveCount(2);
+        await expect(items.nth(0)).toContainText('1. Alpha');
+        await expect(items.nth(1)).toContainText('2. Beta');
+        await expect(items.nth(1)).toHaveClass(/active/);
+        await expect(page.locator('#track-title')).toHaveText('Beta');
+
+        // Verify IndexedDB cleaned up Gamma
+        await expect.poll(async () => {
+            return await page.evaluate(() => window.WorkApp.player.getStoredAudioKeys());
+        }).toHaveLength(2);
+
+        // Reload and confirm deletion persisted
+        await page.reload();
+        await expect(items).toHaveCount(2);
+        await expect(items.nth(0)).toContainText('1. Alpha');
+        await expect(items.nth(1)).toContainText('2. Beta');
+
+        // Delete remaining tracks and verify empty state + empty IndexedDB
+        await items.nth(0).locator('.playlist-delete-btn').click();
+        await items.nth(0).locator('.playlist-delete-btn').click();
+        await expect(items).toHaveCount(0);
+        await expect(page.locator('.playlist-empty')).toBeVisible();
+        await expect.poll(async () => {
+            return await page.evaluate(() => window.WorkApp.player.getStoredAudioKeys());
+        }).toEqual([]);
 
         const health = await mon.assertClean();
         expect(health.consoleErrors).toEqual([]);
