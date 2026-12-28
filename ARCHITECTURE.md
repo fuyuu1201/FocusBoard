@@ -9,7 +9,7 @@ FocusBoard is a zero-dependency static web app organized as small IIFE modules a
 | `index.html` | Document shell, strict CSP `<meta>`, self-hosted font stylesheet, native `<dialog>` modals |
 | `css/fonts.css` | Self-hosted `@font-face` declarations for all 7 SIL OFL 1.1 families (`fonts/*.woff2`) |
 | `fonts/` | Vendored `latin` + `latin-ext` `.woff2` subsets (512.9 KB) + `THIRD_PARTY_LICENSES.txt` |
-| `css/style.css` | Dual-theme (`cork` / `architect`) × dual-mode (`light` / `dark`) tokens, flip-clock 3D animations, Polaroid & 35mm film styling |
+| `css/style.css` | Dual-theme (`cork` / `architect`) × dual-mode (`light` / `dark`) tokens, flip-clock 3D animations, Polaroid & 35mm film styling, responsive mobile shell (`≤ 820px`) |
 | `assets/logo.svg` | Vector app icon & favicon |
 | `audio/playlist.js` | Optional static audio track manifest (`window.AUDIO_PLAYLIST`) |
 | `js/theme-init.js` | Pre-paint `data-theme`, `data-mode`, and `lang` bootstrap (prevents FOUC with `script-src 'self'`) |
@@ -19,11 +19,17 @@ FocusBoard is a zero-dependency static web app organized as small IIFE modules a
 | `js/timer.js` | Drift-resistant countdown & stopwatch, 3D split-flap controller, Web Audio chime, inline reset confirmation |
 | `js/whiteboard.js` | Incremental DOM reconciliation (`Map`), Pointer Events drag/resize, clipboard paste & file drop, GIF `<canvas>` freeze, undo toast |
 | `js/player.js` | Local audio deck, drag-and-drop, safe URL validation, `beforeunload` Object URL revocation |
-| `js/history.js` | Native `<dialog>` study log, unboxed summary strip, 14-day chart, collapsible manual adjustment |
+| `js/history.js` | Native `<dialog>` study log, unboxed summary strip, tap/hover/keyboard 14-day chart, collapsible manual adjustment |
 | `js/cloud-crypto.js` | Zero-knowledge client-side E2EE (`PBKDF2-SHA256`, `AES-256-GCM`, gzip, non-extractable `CryptoKey` in IndexedDB, Recovery Key) |
 | `js/cloud-sync.js` | Optional lazy-loaded Firebase Cloud Sync (Google/GitHub popup auth, always-on E2EE `schemaVersion: 2`, safe merge, GDPR delete) |
 | `js/settings.js` | Native `<dialog>` settings panel (`FR`/`EN`, daily goal, full `.json` export/import, Cloud Sync pre-warm trigger) |
-| `tests/*.spec.js` | Playwright E2E, visual-state, backup round-trip, and security regression suite |
+| `tests/*.spec.js` | Playwright E2E, mobile responsive, visual-state, backup round-trip, and security regression suite |
+
+## Mobile Layout (`≤ 820px`)
+
+- **Bottom Tab Navigation:** `#mobile-nav-bar` switches between **Timer** (flip clock, subjects, ambient audio) and **Board** (toolbar, notes, Polaroids, 35mm GIFs) via `body[data-mobile-tab]` with safe-area insets and live countdown / open-note badges.
+- **Non-Destructive Responsive Pinboard:** On mobile, `.whiteboard-canvas` switches to a scrollable CSS grid (`touch-action: pan-y`), pointer drag/resize handlers are disabled, and priority sorting reorders DOM elements without overwriting desktop `(x, y)` coordinates.
+- **Touch Ergonomics & Modals:** Narrow topbar hides the style switch (moved to Settings via `[data-settings-theme-choice]`) and date/greeting copy; key inputs enforce `16px` font-size to prevent iOS Safari auto-zoom; History chart bars support tap, hover, and keyboard inspection.
 
 ## Storage
 

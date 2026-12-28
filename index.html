@@ -2,7 +2,7 @@
 <html lang="fr" data-theme="cork" data-mode="light">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="color-scheme" content="light dark">
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://www.gstatic.com https://apis.google.com; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src https://fuyuu-study-sync.firebaseapp.com https://apis.google.com; connect-src https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'none';">
@@ -28,7 +28,7 @@
     <script defer src="js/cloud-sync.js"></script>
     <script defer src="js/settings.js"></script>
 </head>
-<body>
+<body data-mobile-tab="timer">
 
     <!-- BARRE SUPÉRIEURE -->
     <header class="topbar">
@@ -52,7 +52,7 @@
                     <circle cx="12" cy="12" r="9"></circle>
                     <polyline points="12 7 12 12 15 14"></polyline>
                 </svg>
-                <span><span data-i18n="todayLabel">Aujourd'hui</span> : <strong id="header-today-total">0h 00m</strong></span>
+                <span><span class="history-today-label"><span data-i18n="todayLabel">Aujourd'hui</span> : </span><strong id="header-today-total">0h 00m</strong></span>
             </button>
 
             <button type="button" id="btn-theme-toggle" class="icon-btn" title="Basculer mode clair / sombre" aria-label="Changer de mode" data-i18n-title="modeToggleTitle" data-i18n-aria="modeToggleAria">
@@ -324,6 +324,28 @@
 
     </main>
 
+    <!-- NAVIGATION MOBILE (<= 820px) -->
+    <nav id="mobile-nav-bar" class="mobile-nav-bar" aria-label="Navigation mobile" data-i18n-aria="mobileNavAria">
+        <button type="button" id="btn-mobile-tab-timer" class="mobile-tab-btn active" data-mobile-tab-target="timer" aria-pressed="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"></circle>
+                <polyline points="12 7 12 12 15 14"></polyline>
+            </svg>
+            <span data-i18n="mobileTabTimer">Minuteur</span>
+            <span id="mobile-timer-badge" class="mobile-tab-badge is-timer hidden" aria-hidden="true"></span>
+        </button>
+        <button type="button" id="btn-mobile-tab-board" class="mobile-tab-btn" data-mobile-tab-target="board" aria-pressed="false">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+                <path d="M9 3v18"></path>
+                <path d="M13 8h4"></path>
+                <path d="M13 13h4"></path>
+            </svg>
+            <span data-i18n="mobileTabBoard">Tableau</span>
+            <span id="mobile-board-badge" class="mobile-tab-badge hidden" aria-hidden="true"></span>
+        </button>
+    </nav>
+
     <!-- NOTIFICATION ANNULATION -->
     <div id="undo-toast" class="undo-toast hidden" role="status" aria-live="polite"></div>
 
@@ -388,7 +410,7 @@
                 </form>
             </div>
 
-            <div class="history-table-wrap">
+            <div class="history-table-wrap" tabindex="0" role="region" aria-label="Historique du temps de travail" data-i18n-aria="historyTitle">
                 <table class="history-table">
                     <thead>
                         <tr>
@@ -428,6 +450,17 @@
                     <div class="segmented-control" role="group" aria-label="Langue" data-i18n-aria="settingLangTitle">
                         <button type="button" class="seg-btn active" data-lang-choice="fr" aria-pressed="true">FR</button>
                         <button type="button" class="seg-btn" data-lang-choice="en" aria-pressed="false">EN</button>
+                    </div>
+                </div>
+
+                <div class="settings-row settings-row-style">
+                    <div class="settings-meta">
+                        <span class="settings-title" data-i18n="settingStyleTitle">Style du bureau</span>
+                        <span class="settings-sub" data-i18n="settingStyleSub">Surface Liège ou Architecte</span>
+                    </div>
+                    <div class="segmented-control" role="group" aria-label="Style du bureau" data-i18n-aria="themeGroupAria">
+                        <button type="button" class="seg-btn active" data-settings-theme-choice="cork" aria-pressed="true" data-i18n="themeCork">Liège</button>
+                        <button type="button" class="seg-btn" data-settings-theme-choice="architect" aria-pressed="false" data-i18n="themeArchitect">Architecte</button>
                     </div>
                 </div>
 

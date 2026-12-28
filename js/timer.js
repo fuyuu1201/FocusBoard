@@ -3,6 +3,7 @@
     const t = (key, vars) => (i18n ? i18n.t(key, vars) : key);
 
     const displayEl = document.getElementById('timer-display');
+    const mobileTimerBadge = document.getElementById('mobile-timer-badge');
     const groupHH = document.getElementById('flip-group-hh');
     const nameplateEl = displayEl?.parentElement?.querySelector('.flip-nameplate');
     const statusEl = document.getElementById('timer-status');
@@ -195,6 +196,10 @@
 
         const formatted = formatClock(val);
         displayEl?.setAttribute('aria-label', formatted);
+        if (mobileTimerBadge) {
+            mobileTimerBadge.textContent = formatted;
+            mobileTimerBadge.classList.toggle('hidden', !isRunning);
+        }
         document.title = isRunning ? `${formatted} · FocusBoard` : t('pageTitle');
         updateProgress();
     };

@@ -422,8 +422,9 @@ window.WorkApp = window.WorkApp || {};
         document.getElementById('icon-moon')?.classList.toggle('hidden', effectiveMode === 'dark');
         document.getElementById('icon-sun')?.classList.toggle('hidden', effectiveMode !== 'dark');
 
-        document.querySelectorAll('[data-theme-choice]').forEach((btn) => {
-            const active = btn.dataset.themeChoice === visualTheme;
+        document.querySelectorAll('[data-theme-choice], [data-settings-theme-choice]').forEach((btn) => {
+            const choice = btn.dataset.themeChoice || btn.dataset.settingsThemeChoice;
+            const active = choice === visualTheme;
             btn.classList.toggle('active', active);
             btn.setAttribute('aria-pressed', String(active));
         });
@@ -456,9 +457,20 @@ window.WorkApp = window.WorkApp || {};
         safeSetItem(STORAGE_KEYS.prefsUpdatedAt, String(state.prefsUpdatedAt));
     };
 
+    const setMobileTab = (tab) => {
+        const next = tab === 'board' ? 'board' : 'timer';
+        document.body.dataset.mobileTab = next;
+        document.querySelectorAll('[data-mobile-tab-target]').forEach((btn) => {
+            const active = btn.dataset.mobileTabTarget === next;
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-pressed', String(active));
+        });
+    };
+
     const store = {
         state,
         STORAGE_KEYS,
+        setMobileTab,
         VALID_COLORS,
         VALID_STYLES,
         VALID_MODES,
@@ -913,6 +925,19 @@ window.WorkApp = window.WorkApp || {};
             store.setVisualTheme(btn.dataset.themeChoice);
         });
     });
+
+    document.querySelectorAll('[data-settings-theme-choice]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            store.setVisualTheme(btn.dataset.settingsThemeChoice);
+        });
+    });
+
+    document.querySelectorAll('[data-mobile-tab-target]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            setMobileTab(btn.dataset.mobileTabTarget);
+        });
+    });
+    setMobileTab(document.body.dataset.mobileTab || 'timer');
 
     osDarkQuery.addEventListener?.('change', () => {
         if (!getStoredMode()) syncThemeUI();

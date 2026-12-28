@@ -28,6 +28,7 @@
 
     let isManualOpen = false;
     let hoveredDayKey = null;
+    let selectedDayKey = null;
 
     const getDaySegments = (dateKey) => {
         const total = state.history[dateKey] || 0;
@@ -133,14 +134,23 @@
 
         // Graphique 14 jours (barres empilées par matière, posées directement sur la surface)
         const maxSecs = Math.max(...last14Days.map(d => d.secs), 3600);
+        const dayInfoMap = new Map();
+        const formatBarInfo = (day, segments) => {
+            const namedSegs = segments.filter(s => s.id);
+            if (namedSegs.length > 0) {
+                const detail = segments.map(s => `${s.name} ${formatDuration(s.secs)}`).join(' · ');
+                return `${formatReadableDate(day.key)} — ${formatDuration(day.secs)} (${detail})`;
+            }
+            return `${formatReadableDate(day.key)} — ${formatDuration(day.secs)}`;
+        };
+
         chartEl.textContent = '';
-        if (!hoveredDayKey) {
-            hoverInfoEl.textContent = t('chartHoverHint');
-        }
 
         last14Days.forEach((day) => {
             const col = document.createElement('div');
-            col.className = 'bar-col';
+            col.className = 'bar-col' + (selectedDayKey === day.key ? ' is-selected' : '');
+            col.tabIndex = 0;
+            col.setAttribute('role', 'button');
 
             const fill = document.createElement('div');
             fill.className = 'bar-fill';
@@ -148,11 +158,15 @@
             fill.style.height = `${totalPx}px`;
 
             const segments = getDaySegments(day.key);
+            const infoText = formatBarInfo(day, segments);
+            dayInfoMap.set(day.key, infoText);
+            col.setAttribute('aria-label', infoText);
+            col.setAttribute('aria-pressed', String(selectedDayKey === day.key));
+
             if (day.secs === 0 || segments.length === 0) {
                 fill.classList.add('is-empty');
             } else {
                 fill.classList.add('is-stacked');
-                const segSum = segments.reduce((acc, s) => acc + s.secs, 0) || day.secs;
                 segments.forEach((seg) => {
                     const segEl = document.createElement('div');
                     segEl.className = 'bar-seg';
@@ -169,24 +183,43 @@
             lbl.className = 'bar-day';
             lbl.textContent = day.dayNum;
 
+            const toggleSelectDay = () => {
+                selectedDayKey = selectedDayKey === day.key ? null : day.key;
+                chartEl.querySelectorAll('.bar-col').forEach((other) => {
+                    const active = other === col && selectedDayKey === day.key;
+                    other.classList.toggle('is-selected', active);
+                    other.setAttribute('aria-pressed', String(active));
+                });
+                hoverInfoEl.textContent = selectedDayKey ? (dayInfoMap.get(selectedDayKey) || t('chartHoverHint')) : t('chartHoverHint');
+            };
+
+            col.addEventListener('click', toggleSelectDay);
+            col.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    toggleSelectDay();
+                }
+            });
             col.addEventListener('mouseenter', () => {
                 hoveredDayKey = day.key;
-                const namedSegs = segments.filter(s => s.id);
-                if (namedSegs.length > 0) {
-                    const detail = segments.map(s => `${s.name} ${formatDuration(s.secs)}`).join(' · ');
-                    hoverInfoEl.textContent = `${formatReadableDate(day.key)} — ${formatDuration(day.secs)} (${detail})`;
-                } else {
-                    hoverInfoEl.textContent = `${formatReadableDate(day.key)} — ${formatDuration(day.secs)}`;
-                }
+                hoverInfoEl.textContent = infoText;
             });
             col.addEventListener('mouseleave', () => {
                 hoveredDayKey = null;
-                hoverInfoEl.textContent = t('chartHoverHint');
+                hoverInfoEl.textContent = selectedDayKey ? (dayInfoMap.get(selectedDayKey) || t('chartHoverHint')) : t('chartHoverHint');
             });
 
             col.append(fill, lbl);
             chartEl.appendChild(col);
         });
+
+        if (hoveredDayKey && dayInfoMap.has(hoveredDayKey)) {
+            hoverInfoEl.textContent = dayInfoMap.get(hoveredDayKey);
+        } else if (selectedDayKey && dayInfoMap.has(selectedDayKey)) {
+            hoverInfoEl.textContent = dayInfoMap.get(selectedDayKey);
+        } else {
+            hoverInfoEl.textContent = t('chartHoverHint');
+        }
 
         // Légende compacte des matières (affichée uniquement si au moins une matière a du temps enregistré)
         if (legendEl) {
@@ -297,6 +330,7 @@
     btnOpen?.addEventListener('click', () => {
         isManualOpen = false;
         hoveredDayKey = null;
+        selectedDayKey = null;
         syncManualToggleLabel();
         if (manualDateInput) manualDateInput.value = getTodayKey();
         renderHistoryModal();

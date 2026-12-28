@@ -12,6 +12,9 @@
     const photoFileInput = document.getElementById('photo-file-input');
     const btnSortBoard = document.getElementById('btn-sort-board');
     const chkHideDone = document.getElementById('chk-hide-done');
+    const mobileLayoutQuery = window.matchMedia?.('(max-width: 820px)');
+    const isMobileLayout = () => Boolean(mobileLayoutQuery?.matches);
+    const mobileBoardBadge = document.getElementById('mobile-board-badge');
 
     const COLORS = ['yellow', 'blue', 'green', 'rose', 'violet'];
     const COLOR_KEYS = {
@@ -444,6 +447,7 @@
         let dragState = null;
 
         el.addEventListener('pointerdown', (e) => {
+            if (isMobileLayout()) return;
             if (e.button !== 0 && e.pointerType === 'mouse') return;
             if (e.target.closest('textarea, button, input, label')) return;
             const note = getNote();
@@ -758,6 +762,7 @@
         let dragState = null;
 
         el.addEventListener('pointerdown', (e) => {
+            if (isMobileLayout()) return;
             if (e.button !== 0 && e.pointerType === 'mouse') return;
             if (e.target.closest('button, input, .media-resize-handle')) return;
             const item = getItem();
@@ -805,6 +810,7 @@
         let resizeState = null;
 
         resizeHandle.addEventListener('pointerdown', (e) => {
+            if (isMobileLayout()) return;
             if (e.button !== 0 && e.pointerType === 'mouse') return;
             const item = getItem();
             if (!item) return;
@@ -935,8 +941,10 @@
                 y = Math.round(dropCoords.y - 80 + i * 24);
             }
 
-            x = Math.max(22, Math.min(canvas.offsetWidth - width - 20, x));
-            y = Math.max(22, Math.min(canvas.offsetHeight - 240, y));
+            const maxX = Math.max(22, canvas.offsetWidth - width - 20);
+            const maxY = Math.max(22, canvas.offsetHeight - 240);
+            x = Math.max(22, Math.min(maxX, x));
+            y = Math.max(22, Math.min(maxY, y));
 
             await mediaStore.putBlob(id, res.blob);
 
@@ -970,7 +978,14 @@
         blobUrls.clear();
     });
 
-    const syncBoard = ({ enteringId = null } = {}) => {
+    const updateMobileBoardBadge = () => {
+        if (!mobileBoardBadge) return;
+        const activeCount = state.notes.filter((n) => !n.done).length;
+        mobileBoardBadge.textContent = String(activeCount);
+        mobileBoardBadge.classList.toggle('hidden', activeCount === 0);
+    };
+
+    const syncBoard = ({ enteringId = null, reorder = false } = {}) => {
         const visibleIds = new Set();
 
         state.notes.forEach((note) => {
@@ -980,6 +995,9 @@
             const existing = noteElements.get(note.id);
             if (existing) {
                 updateNoteElement(existing, note);
+                if (reorder) {
+                    canvas.appendChild(existing);
+                }
             } else {
                 const el = createNoteElement(note);
                 if (note.id === enteringId) {
@@ -1007,6 +1025,7 @@
 
         updateEmptyState(visibleIds.size);
         syncMediaBoard();
+        updateMobileBoardBadge();
     };
 
     const addNewNote = () => {
@@ -1016,14 +1035,15 @@
         // Si un filtre de priorité est actif, le nouveau post-it reprend cette priorité pour rester visible
         const priority = activePriorityFilter === 'all' ? 2 : Number(activePriorityFilter);
         const now = Date.now();
+        const mobile = isMobileLayout();
         const newNote = {
             id,
             text: '',
             done: false,
             color: defaultColor,
             priority,
-            x: Math.round(viewport.scrollLeft + 40 + offset),
-            y: Math.round(viewport.scrollTop + 40 + offset),
+            x: Math.round((mobile ? 0 : viewport.scrollLeft) + 40 + offset),
+            y: Math.round((mobile ? 0 : viewport.scrollTop) + 40 + offset),
             zIndex: state.topZIndex,
             tilt: store.computeStableTilt(id),
             createdAt: now,
@@ -1033,16 +1053,26 @@
         store.saveNotes();
         syncBoard({ enteringId: id });
 
-        const createdEl = noteElements.get(id)?.querySelector('textarea');
+        const noteEl = noteElements.get(id);
+        if (mobile && noteEl?.scrollIntoView) {
+            noteEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        const createdEl = noteEl?.querySelector('textarea');
         if (createdEl) createdEl.focus();
     };
 
     // Alignement automatique par priorité avec hauteurs réelles (sans chevauchement)
     const alignByPriority = () => {
-        const sorted = [...state.notes].sort((a, b) => {
+        state.notes.sort((a, b) => {
             if (a.done !== b.done) return a.done ? 1 : -1;
             return (a.priority || 2) - (b.priority || 2);
         });
+
+        if (isMobileLayout()) {
+            store.saveNotes();
+            syncBoard({ reorder: true });
+            return;
+        }
 
         const colWidth = 266;
         const gapY = 26;
@@ -1055,7 +1085,7 @@
         canvas.classList.add('is-aligning');
 
         const alignTs = Date.now();
-        sorted.forEach((note) => {
+        state.notes.forEach((note) => {
             // Choisit la colonne la plus courte pour garder le tableau équilibré
             let targetCol = 0;
             for (let c = 1; c < cols; c++) {
@@ -1074,7 +1104,7 @@
         });
 
         store.saveNotes();
-        syncBoard();
+        syncBoard({ reorder: true });
 
         alignTimerId = setTimeout(() => {
             canvas.classList.remove('is-aligning');
