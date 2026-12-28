@@ -421,6 +421,8 @@
         const textarea = document.createElement('textarea');
         textarea.className = 'post-it-body';
         textarea.rows = 2;
+        textarea.spellcheck = false;
+        textarea.setAttribute('autocorrect', 'off');
         textarea.placeholder = t('notePlaceholder');
         textarea.setAttribute('aria-label', t('noteBodyAria'));
         textarea.value = initialNote.text || '';
@@ -724,6 +726,8 @@
         captionInput.type = 'text';
         captionInput.className = 'media-caption';
         captionInput.maxLength = 140;
+        captionInput.spellcheck = false;
+        captionInput.setAttribute('autocorrect', 'off');
         captionInput.addEventListener('input', () => {
             const item = getItem();
             if (!item) return;
