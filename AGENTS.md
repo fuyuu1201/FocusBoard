@@ -2,7 +2,9 @@
 
 ## Releases & Minimal Offline Zip
 
-Whenever creating a new GitHub release (`vX.Y.Z`) for FocusBoard, ALWAYS build and attach a minimal offline archive named `FocusBoard-vX.Y.Z-offline.zip` containing a single top-level folder `FocusBoard-vX.Y.Z-offline/` with **only the files required to run offline via `index.html`**:
+Whenever creating a new GitHub release (`vX.Y.Z`) for FocusBoard:
+1. Bump the `?v=X.Y.Z` cache-busting query string on all local `<link rel="stylesheet">` and `<script>` tags in `index.html` (and `version` in `package.json`) so returning browsers never mix a fresh `index.html` with stale cached CSS/JS.
+2. ALWAYS build and attach a minimal offline archive named `FocusBoard-vX.Y.Z-offline.zip` containing a single top-level folder `FocusBoard-vX.Y.Z-offline/` with **only the files required to run offline via `index.html`**:
 
 ### Included files (whitelist)
 - `index.html`
