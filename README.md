@@ -94,7 +94,7 @@ Switch seamlessly between **two physical surfaces** (`Cork` / `Architect`) and *
 | **Photos & 35mm GIFs** | Drop, pick, or paste images straight onto the board. Static photos frame as **Polaroids** (with handwritten captions & proportional resize); animated GIFs frame as **35mm film strips** with `<canvas>` Pause/Play freezing. |
 | **Ambient Audio Deck** | Local file picker & drag-and-drop audio (`MP3`, `WAV`, `M4A`, `OGG`, `WebM`), seek/loop/volume controls, plus optional static playlist support via `audio/playlist.js`. |
 | **History, i18n & Backup** | Stacked 14-day bar chart & daily goal progress bars color-coded by subject, customizable daily goal (`0.5h–24h`), instant `FR` / `EN` switching, and full `.json` backup/restore (including subjects & `IndexedDB` blobs). |
-| **Optional Cloud Sync** | Zero-knowledge E2EE (`PBKDF2-SHA256` 600k + `AES-256-GCM` + `gzip`) via **Google** or **GitHub** (shared **Fuyuu Apps** account), separate passphrase with password manager auto-save, one-time Recovery Key, GDPR cloud/account delete, and zero analytics. |
+| **Optional Cloud Sync** | Zero-knowledge E2EE (`PBKDF2-SHA256` 600k + `AES-256-GCM` + `gzip`) via **Google** or **GitHub**, separate passphrase with password manager auto-save, one-time Recovery Key, GDPR cloud/account delete, and zero analytics. |
 | **Local-First & Hardened** | Self-hosted local fonts (zero external requests when offline), zero telemetry, strict Content Security Policy, zero `innerHTML` sinks, 12-byte magic-header upload verification, and prototype-pollution-safe JSON imports. |
 
 ---
