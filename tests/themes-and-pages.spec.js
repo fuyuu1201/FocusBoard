@@ -71,4 +71,66 @@ test.describe('Themes, Modes & GitHub Pages Readiness', () => {
             expect(overflow).toBe(false);
         }
     });
+
+    test('self-hosted local fonts load offline with strict CSP and zero Google Fonts requests', async ({ page }) => {
+        const mon = attachStrictMonitors(page);
+        const externalHits = [];
+        await page.route('**/*', (route) => {
+            const url = route.request().url();
+            if (url.startsWith('http://127.0.0.1:') || url.startsWith('http://localhost:') || url.startsWith('data:') || url.startsWith('blob:')) {
+                return route.continue();
+            }
+            externalHits.push(url);
+            return route.abort('blockedbyclient');
+        });
+
+        await page.goto('/');
+
+        // Create one sticky note so Shantell Sans renders immediately
+        await page.locator('#btn-add-note').click();
+        await page.evaluate(() => document.fonts.ready);
+
+        // Switch to Architect so Instrument Serif + Space Grotesk load too
+        await page.locator('[data-theme-choice="architect"]').click();
+        await page.evaluate(() => document.fonts.ready);
+
+        const audit = await page.evaluate(() => {
+            const csp = document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') || '';
+            const googleLinks = Array.from(document.querySelectorAll('link[href]'))
+                .map((l) => l.getAttribute('href') || '')
+                .filter((h) => h.includes('fonts.googleapis.com') || h.includes('fonts.gstatic.com'));
+            const loadedFamilies = [...new Set(
+                Array.from(document.fonts)
+                    .filter((f) => f.status === 'loaded')
+                    .map((f) => f.family.replace(/^["']|["']$/g, ''))
+            )].sort();
+            return { csp, googleLinks, loadedFamilies };
+        });
+
+        expect(audit.googleLinks).toEqual([]);
+        expect(audit.csp).toContain("style-src 'self';");
+        expect(audit.csp).toContain("font-src 'self';");
+        expect(audit.csp).not.toContain('fonts.googleapis.com');
+        expect(audit.csp).not.toContain('fonts.gstatic.com');
+        expect(audit.csp).not.toContain('unsafe-inline');
+        expect(externalHits).toEqual([]);
+
+        for (const fam of [
+            'Barlow Condensed',
+            'DM Sans',
+            'Fraunces',
+            'IBM Plex Mono',
+            'Instrument Serif',
+            'Shantell Sans',
+            'Space Grotesk'
+        ]) {
+            expect(audit.loadedFamilies).toContain(fam);
+        }
+
+        const health = await mon.assertClean();
+        expect(health.consoleErrors).toEqual([]);
+        expect(health.pageErrors).toEqual([]);
+        expect(health.cspViolations).toEqual([]);
+        expect(health.failedRequests).toEqual([]);
+    });
 });

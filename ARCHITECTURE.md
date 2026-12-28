@@ -6,7 +6,9 @@ FocusBoard is a zero-dependency static web app organized as small IIFE modules a
 
 | Path | Responsibility |
 |---|---|
-| `index.html` | Document shell, strict CSP `<meta>`, Google Fonts, native `<dialog>` modals |
+| `index.html` | Document shell, strict CSP `<meta>`, self-hosted font stylesheet, native `<dialog>` modals |
+| `css/fonts.css` | Self-hosted `@font-face` declarations for all 7 SIL OFL 1.1 families (`fonts/*.woff2`) |
+| `fonts/` | Vendored `latin` + `latin-ext` `.woff2` subsets (512.9 KB) + `THIRD_PARTY_LICENSES.txt` |
 | `css/style.css` | Dual-theme (`cork` / `architect`) × dual-mode (`light` / `dark`) tokens, flip-clock 3D animations, Polaroid & 35mm film styling |
 | `assets/logo.svg` | Vector app icon & favicon |
 | `audio/playlist.js` | Optional static audio track manifest (`window.AUDIO_PLAYLIST`) |
@@ -25,7 +27,7 @@ FocusBoard is a zero-dependency static web app organized as small IIFE modules a
 ## Storage
 
 - **`localStorage` (`focusboard_*_v1`):** Notes metadata (with `createdAt`/`updatedAt`), deletion tombstones (`focusboard_note_tombstones_v1`), media metadata, daily work history (`YYYY-MM-DD -> seconds`), custom subjects (`focusboard_subjects_v1`), per-subject daily breakdown (`focusboard_history_subjects_v1`), active subject, visual theme, light/dark mode override, language, daily goal hours, timer preferences (`focusboard_timer_prefs_v1`), preferences timestamp (`focusboard_prefs_updated_v1`), and the optional sync flag (`focusboard_cloud_sync_enabled_v1`).
-- **`IndexedDB` (`focusboard_media_v1` / `blobs`):** Binary image/GIF blobs keyed by `mediaId`, automatically pruned of orphans on startup and after delete undo windows expire (always local-only).
+- **`IndexedDB` (`focusboard_media_v1` / `blobs`):** Binary image/GIF records stored as raw `Uint8Array` bytes + `mime` (Safari/WebKit-safe, backward-compatible with legacy `Blob` records) keyed by `mediaId`, automatically pruned of orphans on startup and after delete undo windows expire (always local-only).
 
 ## Cloud Sync
 
@@ -41,7 +43,7 @@ FocusBoard remains a zero-build static site using classic `<script defer>` tags 
 
 ## Security Model
 
-- **Strict CSP:** `default-src 'none'; script-src 'self' https://www.gstatic.com https://apis.google.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; frame-src https://fuyuu-study-sync.firebaseapp.com https://apis.google.com; connect-src https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'none';`
+- **Strict CSP:** `default-src 'none'; script-src 'self' https://www.gstatic.com https://apis.google.com; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src https://fuyuu-study-sync.firebaseapp.com https://apis.google.com; connect-src https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'none';`
 - **Firestore security rules (already published on `fuyuu-study-sync`):** Locked down so only authenticated users can read/write their own document at `users/{uid}/apps/focusboard` (and `ankicreator` for the sibling app); all other paths are denied.
 - **No unsafe DOM sinks:** Zero `innerHTML` / `eval` / inline event handlers; all dynamic strings write via `textContent` / `.value`.
 - **Upload & import hardening:** Magic-byte validation blocks `.svg` / `.html` / spoofed `fake.gif` uploads; JSON imports enforce a 30 MB cap, strip `__proto__`/`constructor`/`prototype`, and clamp all numeric/enum fields. Cloud payloads undergo the same strict sanitization (`sanitizeCloudPayload`).

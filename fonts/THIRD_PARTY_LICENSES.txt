@@ -1,0 +1,56 @@
+Third-Party Fonts Included in fonts/
+====================================
+
+FocusBoard self-hosts the following open-source font families in `fonts/`
+so the app can render identically offline with zero external requests.
+Each font family remains copyright of its respective authors and is
+distributed under the SIL Open Font License 1.1:
+
+1. Barlow Condensed (weights 600, 700 — latin & latin-ext)
+   Files:   fonts/barlow-condensed-latin-{600,700}.woff2,
+            fonts/barlow-condensed-latin-ext-{600,700}.woff2
+   Source:  https://github.com/jpt/barlow / https://fonts.google.com/specimen/Barlow+Condensed
+   License: SIL Open Font License 1.1
+   URL:     https://openfontlicense.org/open-font-license-official-text/
+
+2. DM Sans (variable opsz/wght 400–700 — latin & latin-ext)
+   Files:   fonts/dm-sans-latin-400.woff2,
+            fonts/dm-sans-latin-ext-400.woff2
+   Source:  https://github.com/googlefonts/dm-fonts / https://fonts.google.com/specimen/DM+Sans
+   License: SIL Open Font License 1.1
+   URL:     https://openfontlicense.org/open-font-license-official-text/
+
+3. Fraunces (variable opsz/wght 500–700 — latin & latin-ext)
+   Files:   fonts/fraunces-latin-500.woff2,
+            fonts/fraunces-latin-ext-500.woff2
+   Source:  https://github.com/undercasetype/Fraunces / https://fonts.google.com/specimen/Fraunces
+   License: SIL Open Font License 1.1
+   URL:     https://openfontlicense.org/open-font-license-official-text/
+
+4. IBM Plex Mono (weights 400, 500, 600, 700 — latin & latin-ext)
+   Files:   fonts/ibm-plex-mono-latin-{400,500,600,700}.woff2,
+            fonts/ibm-plex-mono-latin-ext-{400,500,600,700}.woff2
+   Source:  https://github.com/IBM/plex / https://fonts.google.com/specimen/IBM+Plex+Mono
+   License: SIL Open Font License 1.1
+   URL:     https://openfontlicense.org/open-font-license-official-text/
+
+5. Instrument Serif (weight 400 — latin & latin-ext)
+   Files:   fonts/instrument-serif-latin-400.woff2,
+            fonts/instrument-serif-latin-ext-400.woff2
+   Source:  https://github.com/Instrument/instrument-serif / https://fonts.google.com/specimen/Instrument+Serif
+   License: SIL Open Font License 1.1
+   URL:     https://openfontlicense.org/open-font-license-official-text/
+
+6. Shantell Sans (variable wght 400–500 — latin & latin-ext)
+   Files:   fonts/shantell-sans-latin-400.woff2,
+            fonts/shantell-sans-latin-ext-400.woff2
+   Source:  https://github.com/arrowtype/shantell-sans / https://fonts.google.com/specimen/Shantell+Sans
+   License: SIL Open Font License 1.1
+   URL:     https://openfontlicense.org/open-font-license-official-text/
+
+7. Space Grotesk (variable wght 500–700 — latin & latin-ext)
+   Files:   fonts/space-grotesk-latin-500.woff2,
+            fonts/space-grotesk-latin-ext-500.woff2
+   Source:  https://github.com/floriankarsten/space-grotesk / https://fonts.google.com/specimen/Space+Grotesk
+   License: SIL Open Font License 1.1
+   URL:     https://openfontlicense.org/open-font-license-official-text/
