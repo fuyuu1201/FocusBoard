@@ -15,7 +15,8 @@ window.WorkApp = window.WorkApp || {};
         tombstones: 'focusboard_note_tombstones_v1',
         subjectTombstones: 'focusboard_subject_tombstones_v1',
         prefsUpdatedAt: 'focusboard_prefs_updated_v1',
-        timerPrefs: 'focusboard_timer_prefs_v1'
+        timerPrefs: 'focusboard_timer_prefs_v1',
+        focusGuard: 'focusboard_focus_guard_v1'
     };
 
     const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -23,6 +24,7 @@ window.WorkApp = window.WorkApp || {};
     const MAX_TOMBSTONES = 1000;
     const MAX_HISTORY_DAYS = 1500;
     const VALID_TIMER_MODES = new Set(['timer', 'stopwatch']);
+    const VALID_FOCUS_MODES = new Set(['off', 'soft', 'hard', 'superhard']);
 
     const VALID_COLORS = new Set(['yellow', 'blue', 'green', 'rose', 'violet']);
     const SUBJECT_PALETTE = [
@@ -243,6 +245,59 @@ window.WorkApp = window.WorkApp || {};
         return { mode, presetMinutes, countWork };
     };
 
+    const sanitizeCalcSignature = (raw) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+        const r = Number(raw.r);
+        const g = Number(raw.g);
+        const b = Number(raw.b);
+        const luma = Number(raw.luma);
+        const brightRatio = Number(raw.brightRatio);
+        const aspect = Number(raw.aspect);
+        const bottomEdge = Number(raw.bottomEdge);
+        const topEdge = Number(raw.topEdge);
+        const grid16 = Array.isArray(raw.grid16) && raw.grid16.length === 16
+            ? raw.grid16.map(v => Math.max(0, Math.min(255, Math.round(Number(v) || 0))))
+            : null;
+        if (![r, g, b, luma, brightRatio, aspect, bottomEdge, topEdge].every(Number.isFinite) || !grid16) {
+            return null;
+        }
+        return {
+            r: Math.max(0, Math.min(255, Math.round(r))),
+            g: Math.max(0, Math.min(255, Math.round(g))),
+            b: Math.max(0, Math.min(255, Math.round(b))),
+            luma: Math.max(0, Math.min(255, Math.round(luma))),
+            brightRatio: Math.max(0, Math.min(1, Number(brightRatio.toFixed(3)))),
+            aspect: Math.max(0.2, Math.min(5, Number(aspect.toFixed(3)))),
+            bottomEdge: Math.max(0, Math.min(255, Number(bottomEdge.toFixed(2)))),
+            topEdge: Math.max(0, Math.min(255, Number(topEdge.toFixed(2)))),
+            grid16
+        };
+    };
+
+    const sanitizeFocusGuardPrefs = (raw) => {
+        const defaults = {
+            mode: 'off',
+            intervalMinutes: 5,
+            sinkId: '',
+            sinkLabel: '',
+            dualScreen: false,
+            allowPaper: true,
+            calcSignature: null
+        };
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults;
+        const mode = VALID_FOCUS_MODES.has(raw.mode) ? raw.mode : 'off';
+        const mins = Number(raw.intervalMinutes);
+        const intervalMinutes = Number.isFinite(mins)
+            ? Math.max(5, Math.min(10, Math.round(mins)))
+            : 5;
+        const sinkId = typeof raw.sinkId === 'string' ? raw.sinkId.trim().slice(0, 200) : '';
+        const sinkLabel = typeof raw.sinkLabel === 'string' ? raw.sinkLabel.trim().slice(0, 120) : '';
+        const dualScreen = typeof raw.dualScreen === 'boolean' ? raw.dualScreen : false;
+        const allowPaper = typeof raw.allowPaper === 'boolean' ? raw.allowPaper : true;
+        const calcSignature = sanitizeCalcSignature(raw.calcSignature);
+        return { mode, intervalMinutes, sinkId, sinkLabel, dualScreen, allowPaper, calcSignature };
+    };
+
     const sanitizeNote = (raw, fallbackIndex = 0, nowMs = Date.now()) => {
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
         const id = typeof raw.id === 'string' && raw.id.trim()
@@ -374,6 +429,7 @@ window.WorkApp = window.WorkApp || {};
     }
     const loadedPrefsUpdatedAt = sanitizeTimestamp(safeGetItem(STORAGE_KEYS.prefsUpdatedAt));
     const loadedTimerPrefs = sanitizeTimerPrefs(loadJSON(STORAGE_KEYS.timerPrefs, null));
+    const loadedFocusGuard = sanitizeFocusGuardPrefs(loadJSON(STORAGE_KEYS.focusGuard, null));
 
     const state = {
         notes: Array.isArray(loadedNotes) ? (sanitizeNotes(loadedNotes) || []) : [],
@@ -391,6 +447,7 @@ window.WorkApp = window.WorkApp || {};
         lang: getStoredLang(),
         dailyGoalHours: getStoredGoalHours(),
         timerPrefs: loadedTimerPrefs,
+        focusGuard: loadedFocusGuard,
         prefsUpdatedAt: loadedPrefsUpdatedAt,
         topZIndex: 10
     };
@@ -500,6 +557,7 @@ window.WorkApp = window.WorkApp || {};
         sanitizeNotes,
         sanitizeTombstones,
         sanitizeTimerPrefs,
+        sanitizeFocusGuardPrefs,
         sanitizeMedia,
         refreshHeaderMeta,
 
@@ -745,6 +803,15 @@ window.WorkApp = window.WorkApp || {};
             notifyCloudChange();
         },
 
+        setFocusGuardPrefs(partial) {
+            if (!partial || typeof partial !== 'object') return;
+            state.focusGuard = sanitizeFocusGuardPrefs({
+                ...state.focusGuard,
+                ...partial
+            });
+            saveJSON(STORAGE_KEYS.focusGuard, state.focusGuard);
+        },
+
         buildFullBackup() {
             return {
                 app: 'FocusBoard',
@@ -760,7 +827,11 @@ window.WorkApp = window.WorkApp || {};
                     theme: state.visualTheme,
                     mode: state.mode,
                     lang: state.lang,
-                    activeSubjectId: state.activeSubjectId
+                    activeSubjectId: state.activeSubjectId,
+                    focusGuard: {
+                        mode: state.focusGuard.mode,
+                        intervalMinutes: state.focusGuard.intervalMinutes
+                    }
                 }
             };
         },
@@ -891,6 +962,13 @@ window.WorkApp = window.WorkApp || {};
                 if (typeof s.activeSubjectId === 'string') {
                     this.setActiveSubject(s.activeSubjectId);
                 }
+                if (s.focusGuard && typeof s.focusGuard === 'object') {
+                    this.setFocusGuardPrefs({
+                        mode: s.focusGuard.mode,
+                        intervalMinutes: s.focusGuard.intervalMinutes
+                    });
+                    WorkApp.focusGuard?.applyPrefs?.(state.focusGuard);
+                }
                 touchPrefs();
             }
 
@@ -998,6 +1076,10 @@ window.WorkApp = window.WorkApp || {};
         if (e.key === STORAGE_KEYS.timerPrefs) {
             state.timerPrefs = sanitizeTimerPrefs(loadJSON(STORAGE_KEYS.timerPrefs, null));
             WorkApp.timer?.applyPrefs?.(state.timerPrefs);
+        }
+        if (e.key === STORAGE_KEYS.focusGuard) {
+            state.focusGuard = sanitizeFocusGuardPrefs(loadJSON(STORAGE_KEYS.focusGuard, null));
+            WorkApp.focusGuard?.applyPrefs?.(state.focusGuard);
         }
         if (e.key === STORAGE_KEYS.prefsUpdatedAt) {
             state.prefsUpdatedAt = sanitizeTimestamp(safeGetItem(STORAGE_KEYS.prefsUpdatedAt));

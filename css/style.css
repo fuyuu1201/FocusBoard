@@ -724,10 +724,10 @@ html[data-theme="architect"] .theme-switch-btn {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23g)' opacity='0.045'/%3E%3C/svg%3E");
     border-right: 1px solid var(--border-strong);
     box-shadow: inset -1px 0 0 var(--etch-light);
-    padding: 20px 20px 22px;
+    padding: 15px 20px 18px;
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 13px;
     overflow-y: auto;
     position: relative;
     z-index: 5;
@@ -736,7 +736,7 @@ html[data-theme="architect"] .theme-switch-btn {
 .desk-section {
     display: flex;
     flex-direction: column;
-    gap: 13px;
+    gap: 11px;
 }
 
 .desk-divider {
@@ -744,7 +744,7 @@ html[data-theme="architect"] .theme-switch-btn {
     height: 1px;
     background: var(--etch-dark);
     box-shadow: 0 1px 0 var(--etch-light);
-    margin: 2px 0;
+    margin: 0;
 }
 
 .card-header {
@@ -4681,5 +4681,1462 @@ html[data-mode="dark"] .cloud-status-pill.is-setup .cloud-status-dot {
         flex-basis: 100%;
         max-width: 100%;
         margin-left: 0;
+    }
+}
+
+/* =====================================================================
+   MODE CONCENTRATION (OFF / SOFT / HARD)
+   ===================================================================== */
+.focus-guard-card {
+    gap: 10px;
+}
+
+.focus-guard-card[data-focus-mode="soft"] .focus-mode-control,
+.focus-guard-card[data-focus-mode="hard"] .focus-mode-control,
+.focus-guard-card[data-focus-mode="superhard"] .focus-mode-control {
+    opacity: 1 !important;
+}
+
+.focus-mode-btn {
+    padding: 4px 7px;
+    font-size: 0.72rem;
+}
+
+.focus-mode-btn[data-focus-choice="soft"].active {
+    color: var(--accent);
+    border-color: var(--accent);
+}
+
+.focus-mode-btn[data-focus-choice="hard"].active,
+.focus-mode-btn[data-focus-choice="superhard"].active {
+    background: var(--danger);
+    color: #fff;
+    border-color: var(--danger);
+    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+}
+
+.focus-mode-btn[data-focus-choice="superhard"].active {
+    font-weight: 700;
+}
+
+.focus-guard-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px 11px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border-hair);
+    background: var(--bg-recess);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.focus-guard-card.is-alarming .focus-guard-panel {
+    border-color: var(--danger);
+}
+
+@keyframes focusAlarmPulse {
+    0%, 100% {
+        box-shadow: 0 0 0 1px var(--danger), 0 0 0 0 var(--danger-soft);
+    }
+    50% {
+        box-shadow: 0 0 0 2px var(--danger), 0 0 14px 2px var(--danger-soft);
+    }
+}
+
+.focus-slider-block {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.focus-slider-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.focus-slider-label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--ink-main);
+}
+
+.focus-slider-value {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+}
+
+.focus-guard-card[data-focus-mode="hard"] .focus-slider-value,
+.focus-guard-card[data-focus-mode="superhard"] .focus-slider-value {
+    color: var(--danger);
+}
+
+/* Native range slider styled per Modern Web Guidance */
+.focus-slider {
+    --slider-track-size: 6px;
+    --slider-thumb-size: 16px;
+    --slider-track-radius: 999px;
+    --slider-thumb-radius: 50%;
+    --slider-track-color: var(--border-strong);
+    --slider-fill-color: var(--accent);
+    --slider-thumb-color: var(--accent);
+    --slider-direction: to right;
+    --attr-min: attr(min type(<number>), 5);
+    --attr-max: attr(max type(<number>), 10);
+    --control-value: attr(value type(<number>), 5);
+    --slider-progress: calc(
+        progress(var(--control-value), var(--attr-min), var(--attr-max)) * 100%
+    );
+
+    appearance: none;
+    inline-size: 100%;
+    block-size: 2rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    cursor: pointer;
+}
+
+.focus-guard-card[data-focus-mode="hard"] .focus-slider,
+.focus-guard-card[data-focus-mode="superhard"] .focus-slider {
+    --slider-fill-color: var(--danger);
+    --slider-thumb-color: var(--danger);
+}
+
+@supports not (opacity: progress(1, 0, 100)) {
+    .focus-slider {
+        --slider-progress: calc(
+            (var(--control-value) - var(--attr-min)) /
+            (var(--attr-max) - var(--attr-min)) * 100%
+        );
+    }
+}
+
+.focus-slider::-webkit-slider-runnable-track {
+    block-size: var(--slider-track-size);
+    border: 0;
+    border-radius: var(--slider-track-radius);
+    background: linear-gradient(
+        var(--slider-direction),
+        var(--slider-fill-color) var(--slider-progress),
+        var(--slider-track-color) var(--slider-progress)
+    );
+}
+
+.focus-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    inline-size: var(--slider-thumb-size);
+    block-size: var(--slider-thumb-size);
+    margin-block-start: calc(
+        (var(--slider-track-size) - var(--slider-thumb-size)) / 2
+    );
+    border: 2px solid var(--bg-control);
+    border-radius: var(--slider-thumb-radius);
+    background: var(--slider-thumb-color);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+
+.focus-slider::-moz-range-track {
+    block-size: var(--slider-track-size);
+    border: 0;
+    border-radius: var(--slider-track-radius);
+    background: var(--slider-track-color);
+}
+
+.focus-slider::-moz-range-progress {
+    block-size: var(--slider-track-size);
+    border-radius: var(--slider-track-radius);
+    background: var(--slider-fill-color);
+}
+
+.focus-slider::-moz-range-thumb {
+    inline-size: var(--slider-thumb-size);
+    block-size: var(--slider-thumb-size);
+    border: 2px solid var(--bg-control);
+    border-radius: var(--slider-thumb-radius);
+    background: var(--slider-thumb-color);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+
+.focus-slider:focus-visible {
+    outline: 2px solid var(--slider-fill-color);
+    outline-offset: 3px;
+}
+
+.focus-slider-ticks {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 0.64rem;
+    color: var(--ink-muted);
+    padding-inline: 2px;
+    margin-top: -4px;
+    user-select: none;
+}
+
+.focus-meta-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 18px;
+}
+
+.focus-status-line {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.focus-leaves-badge {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: var(--danger);
+    background: var(--danger-soft);
+    padding: 2px 6px;
+    border-radius: var(--radius-control);
+    white-space: nowrap;
+}
+
+.focus-notif-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.focus-notif-btn {
+    width: 100%;
+    justify-content: center;
+}
+
+.focus-note {
+    margin: 0;
+    font-size: 0.7rem;
+    line-height: 1.35;
+    color: var(--ink-muted);
+}
+
+.focus-hard-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-hair);
+}
+
+.focus-details {
+    border-top: 1px solid var(--border-hair);
+    padding-top: 7px;
+}
+
+.focus-details-summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--ink-muted);
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+}
+
+.focus-details-summary::-webkit-details-marker {
+    display: none;
+}
+
+.focus-details-summary:hover {
+    color: var(--ink-main);
+}
+
+.focus-details-summary .focus-chevron {
+    margin-left: auto;
+    transition: transform 0.16s ease;
+}
+
+.focus-details[open] .focus-details-summary .focus-chevron {
+    transform: rotate(180deg);
+}
+
+.focus-details-body {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding-top: 9px;
+}
+
+.focus-ico {
+    flex-shrink: 0;
+}
+
+.focus-warning-box {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    margin: 0;
+    padding: 7px 9px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--danger);
+    background: var(--danger-soft);
+    color: var(--ink-main);
+    font-size: 0.69rem;
+    line-height: 1.38;
+}
+
+.focus-warn-ico {
+    color: var(--danger);
+    margin-top: 1px;
+}
+
+.focus-option-toggle {
+    font-size: 0.72rem;
+    color: var(--ink-main);
+}
+
+.focus-super-options {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding-top: 4px;
+    border-top: 1px dashed var(--border-hair);
+}
+
+.focus-calc-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.focus-calc-row .small-btn {
+    flex: 1;
+    justify-content: center;
+}
+
+.focus-banner-main {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+/* =====================================================================
+   MONITEUR VIDÉOSURVEILLANCE ANALOGIQUE ANNÉES 80 (CAM 01)
+   ===================================================================== */
+.focus-super-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.cctv-shell {
+    --cctv-metal-hi: rgba(255, 250, 238, 0.52);
+    --cctv-metal-lo: rgba(24, 18, 12, 0.34);
+    --cctv-chassis-photo: url("../assets/cctv-metal-light.jpg");
+    --cctv-chassis-tint: rgba(212, 203, 184, 0.35);
+    --cctv-chassis-border: #7f7666;
+    --cctv-well-bg: #23201c;
+    --cctv-screw-face: #aca391;
+    --cctv-screw-slot: #3b352d;
+    --cctv-chip-color: rgba(82, 72, 60, 0.42);
+    --cctv-vent-bg: #2e2923;
+    --cctv-vent-hi: rgba(255, 250, 238, 0.42);
+
+    position: relative;
+    background-color: #cbc2af;
+    background-image:
+        linear-gradient(175deg, var(--cctv-chassis-tint), rgba(40, 32, 22, 0.14)),
+        var(--cctv-chassis-photo);
+    background-size: 100% 100%, cover;
+    background-position: center;
+    border: 1px solid var(--cctv-chassis-border);
+    border-radius: 3px;
+    padding: 16px 12px 11px;
+    box-shadow:
+        inset 0 1px 0 var(--cctv-metal-hi),
+        inset 0 -2px 0 var(--cctv-metal-lo),
+        inset 1px 0 0 rgba(255, 255, 255, 0.16),
+        0 7px 16px rgba(24, 18, 12, 0.32),
+        0 2px 3px rgba(24, 18, 12, 0.24);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+/* Rayures fines et traces d'usure sur le boîtier */
+.cctv-shell::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background-image:
+        radial-gradient(circle at 10px 10px, var(--cctv-chip-color) 0, transparent 7px),
+        radial-gradient(circle at calc(100% - 9px) 11px, var(--cctv-chip-color) 0, transparent 6px),
+        radial-gradient(circle at 12px calc(100% - 9px), var(--cctv-chip-color) 0, transparent 7px),
+        radial-gradient(circle at calc(100% - 10px) calc(100% - 10px), var(--cctv-chip-color) 0, transparent 6px),
+        linear-gradient(112deg, transparent 42%, rgba(255, 255, 255, 0.12) 42.3%, transparent 42.8%),
+        linear-gradient(64deg, transparent 74%, rgba(0, 0, 0, 0.12) 74.2%, transparent 74.6%);
+}
+
+html[data-theme="cork"][data-mode="dark"] .cctv-shell {
+    --cctv-metal-hi: rgba(255, 230, 198, 0.13);
+    --cctv-metal-lo: rgba(0, 0, 0, 0.72);
+    --cctv-chassis-photo: url("../assets/cctv-metal-dark.jpg");
+    --cctv-chassis-tint: rgba(46, 38, 32, 0.42);
+    --cctv-chassis-border: #4a3f34;
+    --cctv-well-bg: #110e0c;
+    --cctv-screw-face: #52483f;
+    --cctv-screw-slot: #191512;
+    --cctv-chip-color: rgba(180, 168, 152, 0.16);
+    --cctv-vent-bg: #0c0a08;
+    --cctv-vent-hi: rgba(255, 224, 190, 0.11);
+    background-color: #29221c;
+}
+
+html[data-theme="architect"][data-mode="light"] .cctv-shell {
+    --cctv-metal-hi: rgba(255, 255, 255, 0.62);
+    --cctv-metal-lo: rgba(25, 28, 26, 0.28);
+    --cctv-chassis-photo: url("../assets/cctv-metal-light.jpg");
+    --cctv-chassis-tint: rgba(204, 206, 200, 0.45);
+    --cctv-chassis-border: #82827a;
+    --cctv-well-bg: #1e211f;
+    --cctv-screw-face: #a8a8a0;
+    --cctv-screw-slot: #3c3f3d;
+    --cctv-chip-color: rgba(74, 78, 74, 0.34);
+    --cctv-vent-bg: #292c2a;
+    --cctv-vent-hi: rgba(255, 255, 255, 0.5);
+    background-color: #c7c7bf;
+}
+
+html[data-theme="architect"][data-mode="dark"] .cctv-shell {
+    --cctv-metal-hi: rgba(235, 238, 235, 0.11);
+    --cctv-metal-lo: rgba(0, 0, 0, 0.78);
+    --cctv-chassis-photo: url("../assets/cctv-metal-dark.jpg");
+    --cctv-chassis-tint: rgba(34, 38, 36, 0.46);
+    --cctv-chassis-border: #3d4340;
+    --cctv-well-bg: #0b0d0c;
+    --cctv-screw-face: #454b48;
+    --cctv-screw-slot: #141715;
+    --cctv-chip-color: rgba(190, 196, 192, 0.14);
+    --cctv-vent-bg: #0a0c0b;
+    --cctv-vent-hi: rgba(230, 236, 232, 0.09);
+    background-color: #212523;
+}
+
+/* 4 vis à tête fendue dans les coins du boîtier */
+.cctv-screw {
+    position: absolute;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.45), var(--cctv-screw-face) 65%);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45), 0 1px 0 var(--cctv-metal-hi);
+    pointer-events: none;
+}
+
+.cctv-screw::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 1px;
+    right: 1px;
+    height: 1px;
+    background: var(--cctv-screw-slot);
+    transform: translateY(-50%) rotate(-32deg);
+}
+
+.cctv-screw-tl { top: 5px; left: 5px; }
+.cctv-screw-tr { top: 5px; right: 5px; }
+.cctv-screw-tr::after { transform: translateY(-50%) rotate(44deg); }
+.cctv-screw-bl { bottom: 5px; left: 5px; }
+.cctv-screw-bl::after { transform: translateY(-50%) rotate(18deg); }
+.cctv-screw-br { bottom: 5px; right: 5px; }
+.cctv-screw-br::after { transform: translateY(-50%) rotate(-58deg); }
+
+.cctv-top-chassis {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 4px;
+    margin-top: -6px;
+}
+
+/* Étiquette ruban adhésif jauni et un peu de travers "CAM 01" */
+.cctv-tape-label {
+    display: inline-block;
+    padding: 1px 9px 0;
+    background: linear-gradient(172deg, #ede0b9 0%, #dfd0a2 100%);
+    border: 1px solid rgba(128, 108, 68, 0.45);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.26);
+    font-family: var(--font-note);
+    font-size: 0.68rem;
+    font-weight: 600;
+    line-height: 1.35;
+    color: #2c241b;
+    transform: rotate(-2.4deg);
+    user-select: none;
+}
+
+.cctv-chassis-code {
+    font-family: var(--font-mono);
+    font-size: 0.56rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    color: var(--clock-nameplate-ink);
+    opacity: 0.8;
+    user-select: none;
+}
+
+/* Cuve enfoncée du tube cathodique */
+.cctv-crt-well {
+    padding: 5px;
+    border-radius: 4px;
+    background: var(--cctv-well-bg);
+    box-shadow:
+        inset 0 3px 6px rgba(0, 0, 0, 0.78),
+        inset 0 0 0 1px rgba(0, 0, 0, 0.7),
+        0 1px 0 var(--cctv-metal-hi);
+}
+
+.cctv-screen {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    border-radius: 7px / 9px;
+    background: #0d100e;
+    box-shadow:
+        inset 0 4px 14px rgba(0, 0, 0, 0.88),
+        inset 0 0 0 1px rgba(0, 0, 0, 0.75);
+    cursor: pointer;
+    user-select: none;
+}
+
+.cctv-screen:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* Lignes de balayage irrégulières + grain analogique animé */
+.cctv-screen::before {
+    content: '';
+    position: absolute;
+    inset: -12px;
+    z-index: 4;
+    pointer-events: none;
+    background-image:
+        repeating-linear-gradient(
+            to bottom,
+            rgba(0, 0, 0, 0.24) 0px,
+            rgba(0, 0, 0, 0.24) 1px,
+            transparent 1px,
+            transparent 3px,
+            rgba(0, 0, 0, 0.14) 3px,
+            rgba(0, 0, 0, 0.14) 4px,
+            transparent 4px,
+            transparent 7px
+        ),
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23g)' opacity='0.11'/%3E%3C/svg%3E");
+    animation: cctvGrainShift 0.22s steps(2) infinite;
+}
+
+@keyframes cctvGrainShift {
+    0% { transform: translate(0, 0); }
+    50% { transform: translate(-2px, 1px); }
+    100% { transform: translate(1px, -2px); }
+}
+
+/* Verre bombé CRT : reflet irrégulier + poussière + vignettage sombre */
+.cctv-screen::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    border-radius: inherit;
+    pointer-events: none;
+    background:
+        radial-gradient(ellipse 80% 74% at 50% 50%, transparent 48%, rgba(0, 0, 0, 0.68) 100%),
+        radial-gradient(ellipse 52% 28% at 26% 18%, rgba(255, 250, 236, 0.11) 0%, rgba(255, 250, 236, 0.03) 55%, transparent 72%),
+        radial-gradient(circle at 78% 72%, rgba(255, 255, 255, 0.04) 0%, transparent 18%);
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.1);
+}
+
+.cctv-video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+    filter: contrast(1.08) saturate(0.68) brightness(0.95);
+    opacity: 0;
+    transition: opacity 0.2s ease;
+}
+
+.cctv-shell.is-cam-live .cctv-video {
+    opacity: 1;
+}
+
+.cctv-canvas {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+/* Neige cathodique brève au démarrage */
+.cctv-snow {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+    opacity: 0;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='s'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23s)' opacity='0.85'/%3E%3C/svg%3E");
+    background-size: 96px 96px;
+}
+
+.cctv-shell.is-snowing .cctv-snow {
+    animation: cctvSnowBurst 0.6s steps(4) forwards;
+}
+
+@keyframes cctvSnowBurst {
+    0% { opacity: 0.78; background-position: 0 0; }
+    25% { opacity: 0.65; background-position: 24px -18px; }
+    50% { opacity: 0.45; background-position: -16px 30px; }
+    75% { opacity: 0.22; background-position: 32px 12px; }
+    100% { opacity: 0; background-position: 0 0; }
+}
+
+/* Ligne blanche d'allumage / extinction de tube cathodique */
+.cctv-tube-beam {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    pointer-events: none;
+    opacity: 0;
+    background: #eef4ec;
+    transform-origin: center center;
+}
+
+.cctv-shell.is-powering-on .cctv-tube-beam {
+    animation: crtPowerOn 0.38s cubic-bezier(0.2, 0.85, 0.25, 1) forwards;
+}
+
+.cctv-shell.is-powering-off .cctv-tube-beam {
+    animation: crtPowerOff 0.34s cubic-bezier(0.4, 0, 0.9, 0.5) forwards;
+}
+
+@keyframes crtPowerOn {
+    0% { opacity: 0.95; transform: scaleX(0.08) scaleY(0.015); }
+    45% { opacity: 0.9; transform: scaleX(1) scaleY(0.02); }
+    100% { opacity: 0; transform: scaleX(1) scaleY(1); }
+}
+
+@keyframes crtPowerOff {
+    0% { opacity: 0.75; transform: scaleX(1) scaleY(1); }
+    55% { opacity: 0.95; transform: scaleX(1) scaleY(0.018); }
+    90% { opacity: 0.9; transform: scaleX(0.05) scaleY(0.015); }
+    100% { opacity: 0; transform: scaleX(0) scaleY(0); }
+}
+
+/* OSD magnétoscope (sans pastilles, jamais coupé) */
+.cctv-osd-top {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    z-index: 7;
+    pointer-events: none;
+}
+
+.cctv-osd-bottom {
+    position: absolute;
+    bottom: 6px;
+    left: 8px;
+    right: 8px;
+    z-index: 7;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 6px;
+    pointer-events: none;
+}
+
+.cctv-osd-text {
+    font-family: var(--font-mono);
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    line-height: 1.15;
+    text-transform: uppercase;
+    color: #e6ebe2;
+    font-variant-numeric: tabular-nums;
+    text-shadow:
+        1px 1px 0 #000,
+        -1px -1px 0 #000,
+        1px -1px 0 #000,
+        -1px 1px 0 #000;
+}
+
+.cctv-status-text {
+    white-space: nowrap;
+}
+
+.cctv-status-text.is-working {
+    color: #b7e8bd;
+}
+
+.cctv-status-text.is-warn {
+    color: #f4d28b;
+}
+
+.cctv-status-text.is-away {
+    color: #ff9c92;
+}
+
+/* Décompte style chiffres de la flip clock */
+.cctv-countdown-chip {
+    min-width: 34px;
+    padding: 2px 5px;
+    border-radius: 3px;
+    background: var(--clock-tile-top);
+    border: 1px solid #0a0b0a;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 1.45rem;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    color: #ffd8a4;
+}
+
+.cctv-expand-hint {
+    position: absolute;
+    top: 6px;
+    left: 7px;
+    z-index: 7;
+    color: rgba(230, 235, 226, 0.82);
+    filter: drop-shadow(0 1px 1px #000);
+    opacity: 0;
+    transition: opacity 0.15s ease;
+    pointer-events: none;
+}
+
+.cctv-screen:hover .cctv-expand-hint,
+.cctv-screen:focus-visible .cctv-expand-hint {
+    opacity: 1;
+}
+
+/* Bandeau inférieur physique : grille d'aération + LED + bouton rotatif + interrupteur à bascule */
+.cctv-control-deck {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 2px 8px 1px;
+}
+
+.cctv-vents {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex: 1;
+    max-width: 96px;
+}
+
+.cctv-vents span {
+    display: block;
+    height: 2.5px;
+    border-radius: 1px;
+    background: var(--cctv-vent-bg);
+    box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.7), 0 1px 0 var(--cctv-vent-hi);
+}
+
+.cctv-hardware-controls {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+}
+
+.cctv-led-unit,
+.cctv-switch-unit {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+}
+
+.cctv-ctrl-caption {
+    font-family: var(--font-mono);
+    font-size: 0.5rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--clock-nameplate-ink);
+    user-select: none;
+}
+
+/* Voyant LED rouge encastré */
+.cctv-led {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #6b2b27, #3a1412 72%);
+    box-shadow:
+        inset 0 1px 2px rgba(0, 0, 0, 0.7),
+        0 0 0 2px var(--cctv-well-bg),
+        0 1px 0 var(--cctv-metal-hi);
+}
+
+.cctv-shell.is-cam-live .cctv-led {
+    background: radial-gradient(circle at 35% 30%, #ff8c82, #d4261c 65%, #7a100a 100%);
+    animation: cctvLedBlink 1.2s steps(2, start) infinite;
+}
+
+@keyframes cctvLedBlink {
+    0%, 54% { opacity: 1; }
+    55%, 100% { opacity: 0.4; }
+}
+
+/* Gros interrupteur à bascule rouge lumineux I / O */
+.cctv-rocker-switch {
+    padding: 0;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.cctv-rocker-switch:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 3px;
+}
+
+.cctv-rocker-housing {
+    display: block;
+    width: 28px;
+    height: 40px;
+    padding: 3px;
+    border-radius: 3px;
+    background: #141210;
+    border: 1px solid #050504;
+    box-shadow:
+        inset 0 2px 5px rgba(0, 0, 0, 0.9),
+        0 1px 0 var(--cctv-metal-hi);
+}
+
+.cctv-rocker-paddle {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    height: 100%;
+    padding: 3px 0;
+    border-radius: 2px;
+    background:
+        repeating-linear-gradient(
+            0deg,
+            rgba(0, 0, 0, 0.14) 0px,
+            rgba(0, 0, 0, 0.14) 1px,
+            transparent 1px,
+            transparent 3px
+        ),
+        linear-gradient(180deg, #5c1914 0%, #3a0d0a 48%, #270806 100%);
+    border: 1px solid #75221c;
+    box-shadow:
+        inset 0 3px 3px rgba(255, 160, 140, 0.12),
+        inset 0 -4px 6px rgba(0, 0, 0, 0.7);
+    transition: background 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
+}
+
+.cctv-rocker-switch:hover .cctv-rocker-paddle {
+    filter: brightness(1.1);
+}
+
+.cctv-rocker-switch[aria-checked="true"] .cctv-rocker-paddle {
+    background:
+        repeating-linear-gradient(
+            0deg,
+            rgba(0, 0, 0, 0.1) 0px,
+            rgba(0, 0, 0, 0.1) 1px,
+            transparent 1px,
+            transparent 3px
+        ),
+        radial-gradient(ellipse 75% 58% at 50% 62%, #ff9852 0%, #e63b1e 48%, #8f160c 100%);
+    border-color: #d94a2b;
+    box-shadow:
+        inset 0 -3px 5px rgba(255, 220, 140, 0.35),
+        inset 0 4px 5px rgba(80, 10, 4, 0.55),
+        0 0 8px rgba(230, 59, 30, 0.45);
+}
+
+.cctv-rocker-sym {
+    font-family: var(--font-mono);
+    font-size: 0.62rem;
+    font-weight: 700;
+    line-height: 1;
+    color: rgba(255, 225, 215, 0.62);
+    user-select: none;
+}
+
+.cctv-rocker-switch[aria-checked="true"] .cctv-rocker-sym {
+    color: #fff3e6;
+    text-shadow: 0 0 4px rgba(255, 190, 110, 0.7);
+}
+
+.cctv-calc-bar {
+    padding-top: 4px;
+    border-top: 1px dashed rgba(0, 0, 0, 0.2);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.cctv-calc-quick {
+    width: 100%;
+    justify-content: center;
+}
+
+.cctv-calc-confirm {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.cctv-calc-confirm-q {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: var(--ink-main);
+}
+
+.cctv-calc-yes {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+/* Lightbox agrandie : garde exactement le même boîtier analogique */
+.cctv-dialog {
+    max-width: 640px;
+    width: calc(100vw - 32px);
+    padding: 16px;
+    background: transparent;
+    border: none;
+    overflow: visible;
+    box-shadow: none;
+}
+
+.cctv-modal-wrap {
+    position: relative;
+}
+
+.cctv-modal-close {
+    position: absolute;
+    top: -10px;
+    right: -10px;
+    z-index: 10;
+}
+
+.cctv-dialog .cctv-shell {
+    padding: 20px 18px 15px;
+    gap: 11px;
+}
+
+.cctv-dialog .cctv-tape-label {
+    font-size: 0.85rem;
+    padding: 2px 11px 1px;
+}
+
+.cctv-dialog .cctv-osd-text {
+    font-size: 0.82rem;
+}
+
+.cctv-dialog .cctv-countdown-chip {
+    font-size: 2.2rem;
+    min-width: 50px;
+    padding: 4px 9px;
+}
+
+.cctv-dialog .cctv-expand-hint {
+    display: none;
+}
+
+.cctv-dialog .cctv-vents {
+    max-width: 160px;
+}
+
+.cctv-dialog .cctv-rocker-housing {
+    width: 34px;
+    height: 48px;
+}
+
+.cctv-dialog .cctv-rocker-sym {
+    font-size: 0.74rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cctv-screen::before,
+    .cctv-shell.is-cam-live .cctv-led,
+    .cctv-shell.is-snowing .cctv-snow,
+    .cctv-shell.is-powering-on .cctv-tube-beam,
+    .cctv-shell.is-powering-off .cctv-tube-beam {
+        animation: none;
+    }
+}
+
+.focus-speaker-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.focus-speaker-head {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.focus-speaker-label {
+    font-size: 0.71rem;
+    font-weight: 600;
+    color: var(--ink-main);
+}
+
+.focus-speaker-name {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    color: var(--ink-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.focus-speaker-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.focus-speaker-actions .small-btn {
+    flex: 1;
+    justify-content: center;
+}
+
+.focus-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 9px;
+    border-radius: var(--radius-control);
+    font-size: 0.74rem;
+    font-weight: 600;
+}
+
+.focus-banner.is-soft {
+    background: var(--accent-soft);
+    border: 1px solid var(--accent);
+    color: var(--ink-main);
+}
+
+.focus-banner.is-hard {
+    background: var(--danger-soft);
+    border: 1px solid var(--danger);
+    color: var(--danger);
+}
+
+.focus-banner-text {
+    line-height: 1.3;
+}
+
+.focus-banner-btn {
+    flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .focus-guard-card.is-alarming .focus-guard-panel {
+        animation: none;
+    }
+}
+
+/* Modale anti-impulsion (déverrouillage pause en Hard / Super Hard) */
+.focus-unlock-dialog {
+    max-width: 420px;
+}
+
+.focus-unlock-card {
+    gap: 16px;
+}
+
+.focus-unlock-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.focus-unlock-step {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.focus-unlock-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--ink-main);
+}
+
+.focus-unlock-math-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border-strong);
+    background: var(--bg-recess);
+}
+
+.focus-unlock-expr {
+    font-family: var(--font-mono);
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: var(--ink-main);
+    user-select: none;
+}
+
+.focus-unlock-input {
+    width: 96px;
+    padding: 6px 9px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border-strong);
+    background: var(--bg-control);
+    color: var(--ink-main);
+    font-family: var(--font-mono);
+    font-size: 1rem;
+    font-weight: 600;
+    text-align: center;
+}
+
+.focus-unlock-error {
+    margin: 0;
+    font-size: 0.74rem;
+    color: var(--danger);
+}
+
+.focus-unlock-hold-btn {
+    position: relative;
+    overflow: hidden;
+    width: 100%;
+    padding: 11px 14px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--danger);
+    background: var(--bg-recess);
+    color: var(--danger);
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+    touch-action: none;
+    transition: opacity 0.15s, border-color 0.15s;
+}
+
+.focus-unlock-hold-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    border-color: var(--border-hair);
+    color: var(--ink-muted);
+}
+
+.focus-unlock-hold-fill {
+    position: absolute;
+    inset: 0;
+    background: var(--danger);
+    transform-origin: left center;
+    transform: scaleX(0);
+    pointer-events: none;
+}
+
+.focus-unlock-hold-btn.is-holding .focus-unlock-hold-text {
+    color: #fff;
+}
+
+.focus-unlock-hold-text {
+    position: relative;
+    z-index: 1;
+}
+
+.focus-unlock-footer {
+    display: flex;
+    justify-content: stretch;
+}
+
+.focus-unlock-stay-btn {
+    width: 100%;
+    justify-content: center;
+}
+
+/* Grande affiche rouge de sortie de session (Hard / Super Hard) */
+.focus-exit-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 950;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(10, 6, 4, 0.88);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+}
+
+.focus-exit-overlay.hidden {
+    display: none;
+}
+
+.focus-exit-poster {
+    position: relative;
+    width: min(60vw, 680px);
+    min-width: min(320px, 92vw);
+    padding: 42px 38px 34px;
+    border-radius: 2px;
+    background-color: #a62c22;
+    background-image:
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23p)' opacity='0.09'/%3E%3C/svg%3E"),
+        linear-gradient(168deg, #b53227 0%, #9b261d 55%, #8a1f17 100%);
+    color: #fdf6ec;
+    box-shadow:
+        0 2px 3px rgba(0, 0, 0, 0.45),
+        0 22px 48px rgba(0, 0, 0, 0.65),
+        inset 0 1px 0 rgba(255, 225, 200, 0.22);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 20px;
+}
+
+.focus-exit-overlay.is-dropping .focus-exit-poster {
+    animation: exitPosterDrop 0.46s cubic-bezier(0.22, 1.25, 0.36, 1) forwards;
+}
+
+@keyframes exitPosterDrop {
+    0% { opacity: 0; transform: translateY(-70px) scale(1.06) rotate(-2.5deg); }
+    55% { opacity: 1; transform: translateY(6px) scale(0.99) rotate(0.9deg); }
+    72% { transform: translateY(-3px) translateX(-4px) rotate(-0.7deg); }
+    86% { transform: translateY(1px) translateX(3px) rotate(0.3deg); }
+    100% { opacity: 1; transform: translateY(0) translateX(0) rotate(-0.5deg); }
+}
+
+/* Grosses punaises 3D en thème Liège */
+.exit-pin {
+    position: absolute;
+    top: 14px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 32% 30%, #f5e6c8 0%, #d4b882 42%, #8c6e3d 100%);
+    box-shadow: 0 3px 6px rgba(0, 0, 0, 0.55), inset 0 1px 1px rgba(255, 255, 255, 0.75);
+}
+
+.exit-pin-l { left: 22px; }
+.exit-pin-r { right: 22px; }
+
+/* Ruban adhésif en thème Architecte */
+.exit-tape {
+    display: none;
+    position: absolute;
+    top: -12px;
+    width: 84px;
+    height: 24px;
+    background: var(--tape-bg);
+    border: 1px solid var(--tape-border);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
+}
+
+.exit-tape-l { left: 26px; transform: rotate(-16deg); }
+.exit-tape-r { right: 26px; transform: rotate(15deg); }
+
+html[data-theme="architect"] .exit-pin { display: none; }
+html[data-theme="architect"] .exit-tape { display: block; }
+
+/* Titre coup de tampon */
+.focus-exit-stamp {
+    margin: 4px 0 0;
+    padding: 6px 18px;
+    border: 3px solid rgba(253, 246, 236, 0.9);
+    border-radius: 2px;
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: clamp(2.1rem, 4.2vw, 3.2rem);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    line-height: 1;
+    text-transform: uppercase;
+    color: #fdf6ec;
+    transform: rotate(-1.6deg);
+    text-shadow: 0 2px 0 rgba(50, 8, 4, 0.45);
+}
+
+/* Durée de session en grands chiffres de flip clock */
+.focus-exit-clock {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-radius: 5px;
+    background: #14110f;
+    box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.75), 0 3px 10px rgba(0, 0, 0, 0.35);
+}
+
+.exit-flip-tile {
+    min-width: 72px;
+    padding: 6px 12px;
+    border-radius: 4px;
+    background: linear-gradient(180deg, #282420 0%, #1c1916 49%, #0e0c0a 50%, #1b1815 51%, #23201c 100%);
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: clamp(2.6rem, 5vw, 3.6rem);
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: #ffd8a4;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.exit-flip-colon {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: clamp(2.2rem, 4vw, 3rem);
+    font-weight: 700;
+    color: rgba(255, 216, 164, 0.55);
+}
+
+.focus-exit-lost-label {
+    margin: -10px 0 2px;
+    padding: 4px 12px;
+    border-radius: 2px;
+    background: rgba(20, 12, 8, 0.42);
+    border: 1px solid rgba(255, 216, 164, 0.38);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #ffe2b3;
+}
+
+/* Sélecteur de sortie audio dans Paramètres */
+.settings-row-audio {
+    flex-wrap: wrap;
+    gap: 10px 14px;
+}
+
+.settings-audio-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.settings-select {
+    max-width: 210px;
+    padding: 5px 8px;
+    border-radius: 5px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-surface);
+    color: var(--ink-main);
+    font-family: var(--font-ui);
+    font-size: 0.78rem;
+    cursor: pointer;
+}
+
+.settings-select:disabled {
+    opacity: 0.7;
+    cursor: default;
+}
+
+/* Progression visuelle de maintien 2.5s sur l'interrupteur CAM 01 */
+.cctv-rocker-paddle {
+    overflow: hidden;
+}
+
+.cctv-rocker-hold-fill {
+    position: absolute;
+    inset: 0;
+    background: rgba(255, 245, 220, 0.48);
+    transform-origin: bottom center;
+    transform: scaleY(0);
+    pointer-events: none;
+    transition: transform 0.05s linear;
+}
+
+.cctv-rocker-switch.is-holding .cctv-rocker-paddle {
+    box-shadow: inset 0 0 8px rgba(255, 235, 180, 0.8), 0 0 10px rgba(255, 190, 90, 0.7);
+}
+
+.focus-exit-desc {
+    margin: 0;
+    max-width: 46ch;
+    font-size: 1.05rem;
+    line-height: 1.45;
+    font-weight: 500;
+    color: rgba(253, 246, 236, 0.94);
+}
+
+.focus-exit-stay-btn {
+    width: min(360px, 100%);
+    padding: 15px 24px;
+    border-radius: 4px;
+    border: 1px solid #2b1d14;
+    background: #fdf6ec;
+    color: #241912;
+    font-family: var(--font-ui);
+    font-size: 1.08rem;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 4px 0 #4d140e, 0 8px 18px rgba(0, 0, 0, 0.35);
+    transition: transform 0.08s, box-shadow 0.08s, background-color 0.12s;
+}
+
+.focus-exit-stay-btn:hover {
+    background: #fff;
+}
+
+.focus-exit-stay-btn:active {
+    transform: translateY(2px);
+    box-shadow: 0 2px 0 #4d140e;
+}
+
+.focus-exit-giveup-link {
+    border: none;
+    background: transparent;
+    color: rgba(253, 246, 236, 0.72);
+    font-size: 0.78rem;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+    padding: 4px 8px;
+}
+
+.focus-exit-giveup-link:hover {
+    color: #fff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .focus-exit-overlay.is-dropping .focus-exit-poster {
+        animation: none;
     }
 }

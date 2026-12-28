@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="color-scheme" content="light dark">
     <meta name="referrer" content="strict-origin-when-cross-origin">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://www.gstatic.com https://apis.google.com; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src https://fuyuu-study-sync.firebaseapp.com https://apis.google.com; connect-src https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'none';">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' blob: https://www.gstatic.com https://apis.google.com https://cdn.jsdelivr.net; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src https://fuyuu-study-sync.firebaseapp.com https://apis.google.com; connect-src https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net https://storage.googleapis.com https://huggingface.co https://*.hf.co; object-src 'none'; base-uri 'self'; form-action 'none';">
     <meta name="description" content="FocusBoard — Espace de travail tactile avec horloge à volets, post-its, photos, GIFs, ambiance audio et suivi du temps.">
     <meta name="google-site-verification" content="tQockdjTeqqx85zbkzH5FpscG6JnzsoFmmvA8Cq_0Zs">
     <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
@@ -23,6 +23,7 @@
     <script defer src="js/media-store.js"></script>
     <script defer src="js/store.js"></script>
     <script defer src="js/timer.js"></script>
+    <script defer src="js/focus-guard.js"></script>
     <script defer src="js/whiteboard.js"></script>
     <script defer src="js/player.js"></script>
     <script defer src="js/xlsx-export.js"></script>
@@ -206,6 +207,195 @@
                         <button type="button" id="btn-reset-yes" class="reset-confirm-btn is-danger" data-i18n="yes">Oui</button>
                         <button type="button" id="btn-reset-no" class="reset-confirm-btn" data-i18n="no">Non</button>
                     </div>
+                </div>
+            </section>
+
+            <hr class="desk-divider" aria-hidden="true">
+
+            <!-- SECTION CONCENTRATION (OFF / SOFT / HARD / SUPER HARD) -->
+            <section class="desk-section focus-guard-card" id="focus-guard-card" data-focus-mode="off" aria-label="Mode concentration anti-distraction" data-i18n-aria="focusSectionAria">
+                <div class="card-header">
+                    <span class="section-title" data-i18n="focusTitle">Concentration</span>
+                    <div class="segmented-control focus-mode-control" role="group" aria-label="Mode de concentration" data-i18n-aria="focusGroupAria">
+                        <button type="button" class="seg-btn focus-mode-btn active" data-focus-choice="off" aria-pressed="true" data-i18n="focusModeOff">Off</button>
+                        <button type="button" class="seg-btn focus-mode-btn" data-focus-choice="soft" aria-pressed="false" data-i18n="focusModeSoft">Soft</button>
+                        <button type="button" class="seg-btn focus-mode-btn" data-focus-choice="hard" aria-pressed="false" data-i18n="focusModeHard">Hard</button>
+                        <button type="button" class="seg-btn focus-mode-btn" data-focus-choice="superhard" aria-pressed="false" title="Super Hard (caméra locale)" data-i18n="focusModeSuperHard" data-i18n-title="focusModeSuperHardTitle">Super</button>
+                    </div>
+                </div>
+
+                <div id="focus-guard-panel" class="focus-guard-panel hidden">
+                    <!-- Alertes en haut du panneau pour ne jamais être coupées en bas -->
+                    <div id="focus-hard-alert" class="focus-banner is-hard hidden" role="alert" aria-live="assertive">
+                        <span class="focus-banner-main">
+                            <svg class="focus-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                                <line x1="12" y1="9" x2="12" y2="13"></line>
+                                <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                            </svg>
+                            <span id="focus-hard-alert-text" class="focus-banner-text"></span>
+                        </span>
+                        <button type="button" id="btn-focus-hard-action" class="small-btn focus-banner-btn"></button>
+                    </div>
+
+                    <div id="focus-checkin-banner" class="focus-banner is-soft hidden" role="status" aria-live="polite">
+                        <span class="focus-banner-text" data-i18n="focusCheckinBannerText">Tu travailles toujours ?</span>
+                        <button type="button" id="btn-focus-checkin-ack" class="small-btn focus-banner-btn" data-i18n="focusCheckinAckBtn">Oui, je bosse</button>
+                    </div>
+
+                    <!-- MONITEUR VIDÉOSURVEILLANCE ANALOGIQUE ANNÉES 80 (CAM 01) -->
+                    <div id="focus-super-panel" class="focus-super-panel hidden">
+                        <div id="cctv-sidebar-slot" class="cctv-slot">
+                            <div id="cctv-shell" class="cctv-shell" data-cctv-state="idle">
+                                <span class="cctv-screw cctv-screw-tl" aria-hidden="true"></span>
+                                <span class="cctv-screw cctv-screw-tr" aria-hidden="true"></span>
+                                <span class="cctv-screw cctv-screw-bl" aria-hidden="true"></span>
+                                <span class="cctv-screw cctv-screw-br" aria-hidden="true"></span>
+
+                                <div class="cctv-top-chassis">
+                                    <span class="cctv-tape-label">CAM 01</span>
+                                    <span class="cctv-chassis-code" aria-hidden="true">PVM-08</span>
+                                </div>
+
+                                <div class="cctv-crt-well">
+                                    <div id="cctv-screen" class="cctv-screen" role="button" tabindex="0" aria-label="Agrandir le moniteur CAM 01" data-i18n-aria="focusSuperExpandAria">
+                                        <video id="focus-super-video" class="cctv-video" autoplay playsinline muted></video>
+                                        <canvas id="focus-super-canvas" class="cctv-canvas" width="320" height="240" aria-hidden="true"></canvas>
+                                        <div id="cctv-snow" class="cctv-snow" aria-hidden="true"></div>
+                                        <div id="cctv-tube-beam" class="cctv-tube-beam" aria-hidden="true"></div>
+
+                                        <div class="cctv-osd-top" aria-hidden="true">
+                                            <span id="cctv-timestamp" class="cctv-osd-text cctv-timestamp">00:00:00</span>
+                                        </div>
+
+                                        <div class="cctv-osd-bottom">
+                                            <span id="focus-super-status" class="cctv-osd-text cctv-status-text" role="status" aria-live="polite">HORS TENSION</span>
+                                            <span id="cctv-countdown-chip" class="cctv-countdown-chip hidden" aria-live="off">10</span>
+                                        </div>
+
+                                        <span class="cctv-expand-hint" aria-hidden="true">
+                                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                                <polyline points="15 3 21 3 21 9"></polyline>
+                                                <polyline points="9 21 3 21 3 15"></polyline>
+                                                <line x1="21" y1="3" x2="14" y2="10"></line>
+                                                <line x1="3" y1="21" x2="10" y2="14"></line>
+                                            </svg>
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <div class="cctv-control-deck">
+                                    <div class="cctv-vents" aria-hidden="true">
+                                        <span></span><span></span><span></span><span></span>
+                                    </div>
+
+                                    <div class="cctv-hardware-controls">
+                                        <span class="cctv-led-unit" aria-hidden="true">
+                                            <span id="cctv-rec-dot" class="cctv-led"></span>
+                                            <span class="cctv-ctrl-caption">REC</span>
+                                        </span>
+
+                                        <button type="button" id="btn-focus-super-cam" class="cctv-rocker-switch" role="switch" aria-checked="false" aria-label="Allumer CAM 01" data-i18n-aria="focusSuperCamStart" title="Allumer / Couper CAM 01">
+                                            <span class="cctv-rocker-housing" aria-hidden="true">
+                                                <span class="cctv-rocker-paddle">
+                                                    <span class="cctv-rocker-hold-fill"></span>
+                                                    <span class="cctv-rocker-sym cctv-rocker-i">I</span>
+                                                    <span class="cctv-rocker-sym cctv-rocker-o">O</span>
+                                                </span>
+                                            </span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div id="cctv-calc-bar" class="cctv-calc-bar hidden">
+                                    <button type="button" id="btn-focus-calc-quick" class="small-btn cctv-calc-quick" data-i18n="focusSuperCalcBtn">Ceci est ma calculatrice</button>
+                                    <div id="cctv-calc-confirm" class="cctv-calc-confirm hidden" role="group" aria-live="polite">
+                                        <span class="cctv-calc-confirm-q" data-i18n="focusSuperCalcConfirmQ">Tu es sûr ?</span>
+                                        <button type="button" id="btn-focus-calc-confirm-yes" class="small-btn cctv-calc-yes" data-i18n="focusSuperCalcConfirmYes">Oui, calculatrice</button>
+                                        <button type="button" id="btn-focus-calc-confirm-no" class="small-btn" data-i18n="focusSuperCalcConfirmNo">Non</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SLIDER RAPPEL + COMPTE À REBOURS -->
+                    <div class="focus-slider-block">
+                        <div class="focus-slider-header">
+                            <label for="focus-interval-slider" class="focus-slider-label" data-i18n="focusIntervalLabel">Rappel</label>
+                            <span id="focus-interval-value" class="focus-slider-value">Toutes les 5 min</span>
+                        </div>
+                        <input type="range" id="focus-interval-slider" class="focus-slider" min="5" max="10" step="1" value="5" aria-label="Intervalle des rappels de concentration en minutes" data-i18n-aria="focusIntervalAria">
+                        <div class="focus-slider-ticks" aria-hidden="true">
+                            <span>5m</span><span>6m</span><span>7m</span><span>8m</span><span>9m</span><span>10m</span>
+                        </div>
+                    </div>
+
+                    <div class="focus-meta-row">
+                        <span id="focus-next-checkin" class="focus-status-line" aria-live="off"></span>
+                        <span id="focus-leaves-badge" class="focus-leaves-badge hidden"></span>
+                    </div>
+
+                    <div id="focus-notif-row" class="focus-notif-row hidden">
+                        <button type="button" id="btn-focus-notif-perm" class="small-btn focus-notif-btn" data-i18n="focusNotifAskBtn">Autoriser les notifications (requis)</button>
+                        <p id="focus-notif-notice" class="focus-note hidden" role="status"></p>
+                    </div>
+
+                    <!-- RÉGLAGES & AVERTISSEMENT (REPLIABLE) -->
+                    <details id="focus-hard-panel" class="focus-details hidden">
+                        <summary class="focus-details-summary">
+                            <svg class="focus-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="12" cy="12" r="3"></circle>
+                                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                            </svg>
+                            <span data-i18n="focusSettingsSummary">Réglages & avertissement</span>
+                            <svg class="focus-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                                <polyline points="6 9 12 15 18 9"></polyline>
+                            </svg>
+                        </summary>
+
+                        <div class="focus-details-body">
+                            <div class="focus-warning-box" role="note">
+                                <svg class="focus-ico focus-warn-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                                    <line x1="12" y1="9" x2="12" y2="13"></line>
+                                    <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                                </svg>
+                                <span id="focus-warning-box"></span>
+                            </div>
+
+                            <label class="track-toggle focus-option-toggle" title="Désactive la détection de perte de focus (blur) pour éviter les fausses alertes sur un deuxième écran" data-i18n-title="focusDualScreenTitle">
+                                <input type="checkbox" id="chk-focus-dual-screen">
+                                <span data-i18n="focusDualScreenLabel">J’utilise un deuxième écran</span>
+                            </label>
+                            <p id="focus-screen-mode-note" class="focus-note"></p>
+
+                            <div id="focus-super-options" class="focus-super-options hidden">
+                                <label class="track-toggle focus-option-toggle" title="Autorise de baisser la tête pour écrire sur papier (le téléphone reste bloqué)" data-i18n-title="focusSuperPaperTitle">
+                                    <input type="checkbox" id="chk-focus-allow-paper" checked>
+                                    <span data-i18n="focusSuperPaperLabel">Autoriser regard vers cahier / papier</span>
+                                </label>
+
+                                <div class="focus-calc-row">
+                                    <button type="button" id="btn-focus-calc-calib" class="small-btn" data-i18n="focusSuperCalcBtn">Ceci est ma calculatrice</button>
+                                    <button type="button" id="btn-focus-calc-clear" class="small-btn hidden" data-i18n="focusSuperCalcClearBtn">Oublier la calculatrice</button>
+                                </div>
+                                <p id="focus-calc-note" class="focus-note hidden" role="status"></p>
+                            </div>
+
+                            <div class="focus-speaker-box">
+                                <div class="focus-speaker-head">
+                                    <span class="focus-speaker-label" data-i18n="focusSpeakerLabel">Haut-parleur d’alarme</span>
+                                    <span id="focus-speaker-name" class="focus-speaker-name" data-i18n="focusSpeakerDefault">Sortie système par défaut</span>
+                                </div>
+                                <div class="focus-speaker-actions">
+                                    <button type="button" id="btn-focus-pick-speaker" class="small-btn" data-i18n="focusSpeakerPickBtn">Choisir haut-parleur</button>
+                                    <button type="button" id="btn-focus-test-alarm" class="small-btn" data-i18n="focusSpeakerTestBtn">Tester</button>
+                                </div>
+                                <p id="focus-speaker-note" class="focus-note hidden" role="status"></p>
+                            </div>
+                        </div>
+                    </details>
                 </div>
             </section>
 
@@ -510,6 +700,20 @@
                     </div>
                 </div>
 
+                <div class="settings-row settings-row-audio">
+                    <div class="settings-meta">
+                        <label for="setting-audio-output" class="settings-title" data-i18n="settingAudioOutputTitle">Sortie audio de l’alarme</label>
+                        <span id="setting-audio-output-sub" class="settings-sub" data-i18n="settingAudioOutputSub">Haut-parleur utilisé par l’alarme (hors casque Bluetooth sur Chrome/Edge)</span>
+                    </div>
+                    <div class="settings-audio-controls">
+                        <select id="setting-audio-output" class="settings-select" aria-label="Sortie audio de l’alarme" data-i18n-aria="settingAudioOutputTitle">
+                            <option value="" data-i18n="focusSpeakerDefault">Sortie système par défaut</option>
+                        </select>
+                        <button type="button" id="btn-setting-pick-speaker" class="small-btn" data-i18n="settingAudioOutputChoose">Choisir…</button>
+                        <button type="button" id="btn-setting-test-speaker" class="small-btn" data-i18n="focusSpeakerTestBtn">Tester</button>
+                    </div>
+                </div>
+
                 <div class="settings-row">
                     <div class="settings-meta">
                         <span class="settings-title" data-i18n="settingBackupTitle">Sauvegarde complète (.json)</span>
@@ -708,6 +912,78 @@
             <p id="settings-feedback" class="import-feedback hidden" role="status" aria-live="polite"></p>
         </div>
     </dialog>
+
+    <!-- MODALE DE DÉVERROUILLAGE ANTI-IMPULSION (MODE HARD / SUPER HARD) -->
+    <dialog id="focus-unlock-modal" class="app-dialog focus-unlock-dialog" aria-labelledby="focus-unlock-title">
+        <div class="modal-card focus-unlock-card" tabindex="-1">
+            <div class="modal-header">
+                <div>
+                    <h1 id="focus-unlock-title" data-i18n="focusUnlockTitle">Tu es sûr de vouloir faire une pause ?</h1>
+                    <p id="focus-unlock-sub" class="modal-sub" data-i18n="focusUnlockSub">Mode Hard actif : résous ce calcul puis maintiens le bouton pour confirmer.</p>
+                </div>
+            </div>
+
+            <div class="focus-unlock-body">
+                <div class="focus-unlock-step">
+                    <label for="focus-unlock-input" class="focus-unlock-label" data-i18n="focusUnlockStep1">1. Calcul mental anti-pilote automatique</label>
+                    <div class="focus-unlock-math-row">
+                        <span id="focus-unlock-expr" class="focus-unlock-expr">17 × 6 + 14 =</span>
+                        <input type="number" id="focus-unlock-input" class="focus-unlock-input" inputmode="numeric" autocomplete="off" placeholder="?">
+                    </div>
+                    <p id="focus-unlock-error" class="focus-unlock-error hidden" role="alert"></p>
+                </div>
+
+                <div class="focus-unlock-step">
+                    <span class="focus-unlock-label" id="focus-unlock-step2-label">2. Maintiens le bouton pendant 5 s</span>
+                    <button type="button" id="btn-focus-unlock-hold" class="focus-unlock-hold-btn" disabled>
+                        <span id="focus-unlock-hold-fill" class="focus-unlock-hold-fill" aria-hidden="true"></span>
+                        <span id="focus-unlock-hold-text" class="focus-unlock-hold-text">Maintenir 5 s pour déverrouiller</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="focus-unlock-footer">
+                <button type="button" id="btn-focus-unlock-cancel" class="btn-primary focus-unlock-stay-btn" data-i18n="focusUnlockStayBtn">Non, je continue de travailler</button>
+            </div>
+        </div>
+    </dialog>
+
+    <!-- MODALE AGRANDISSEMENT MONITEUR CCTV (CAM 01) -->
+    <dialog id="cctv-expand-modal" class="app-dialog cctv-dialog" closedby="any" aria-label="Moniteur CAM 01 agrandi">
+        <div class="cctv-modal-wrap" tabindex="-1">
+            <button type="button" id="btn-close-cctv" class="icon-btn cctv-modal-close" aria-label="Fermer" data-i18n-aria="closeAria">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+            </button>
+            <div id="cctv-modal-slot" class="cctv-modal-slot"></div>
+        </div>
+    </dialog>
+
+    <!-- GRANDE AFFICHE ROUGE DE SORTIE DE SESSION (HARD / SUPER HARD) -->
+    <div id="focus-exit-overlay" class="focus-exit-overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="focus-exit-title" aria-describedby="focus-exit-desc">
+        <div id="focus-exit-poster" class="focus-exit-poster">
+            <span class="exit-pin exit-pin-l" aria-hidden="true"></span>
+            <span class="exit-pin exit-pin-r" aria-hidden="true"></span>
+            <span class="exit-tape exit-tape-l" aria-hidden="true"></span>
+            <span class="exit-tape exit-tape-r" aria-hidden="true"></span>
+
+            <h2 id="focus-exit-title" class="focus-exit-stamp" data-i18n="focusExitTitle">TU PARS DÉJÀ ?</h2>
+
+            <div id="focus-exit-clock" class="focus-exit-clock" aria-label="00:00">
+                <span class="exit-flip-tile" id="exit-flip-mm">00</span>
+                <span class="exit-flip-colon" aria-hidden="true">:</span>
+                <span class="exit-flip-tile" id="exit-flip-ss">00</span>
+            </div>
+            <p id="focus-exit-lost-label" class="focus-exit-lost-label" data-i18n="focusExitLostLabel">TEMPS DE SESSION QUI SERA PERDU</p>
+
+            <p id="focus-exit-desc" class="focus-exit-desc"></p>
+
+            <button type="button" id="btn-focus-exit-stay" class="focus-exit-stay-btn" data-i18n="focusExitStayBtn">Non, je reste</button>
+            <button type="button" id="btn-focus-exit-giveup" class="focus-exit-giveup-link" data-i18n="focusExitGiveUpLink">Abandonner quand même…</button>
+        </div>
+    </div>
 
 </body>
 </html>

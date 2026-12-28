@@ -7,6 +7,10 @@
     const btnOpen = document.getElementById('btn-open-settings');
     const btnClose = document.getElementById('btn-close-settings');
     const goalInput = document.getElementById('setting-daily-goal');
+    const audioOutputSelect = document.getElementById('setting-audio-output');
+    const audioOutputSub = document.getElementById('setting-audio-output-sub');
+    const btnPickSpeaker = document.getElementById('btn-setting-pick-speaker');
+    const btnTestSpeaker = document.getElementById('btn-setting-test-speaker');
     const btnExport = document.getElementById('btn-export-data');
     const importInput = document.getElementById('import-data-input');
     const feedbackEl = document.getElementById('settings-feedback');
@@ -29,6 +33,56 @@
         feedbackEl.classList.remove('is-error', 'is-success');
     };
 
+    const refreshAudioOutput = async () => {
+        if (!audioOutputSelect) return;
+        const fg = WorkApp.focusGuard;
+        const fgState = fg?.getState?.() || {};
+        const currentSinkId = fgState.sinkId || '';
+        const currentSinkLabel = fgState.sinkLabel || '';
+        const canRoute = Boolean(fg?.canRouteSpeaker?.());
+
+        if (btnPickSpeaker) {
+            btnPickSpeaker.classList.toggle('hidden', !canRoute);
+        }
+        if (audioOutputSub) {
+            audioOutputSub.textContent = canRoute ? t('settingAudioOutputSub') : t('focusSpeakerUnsupported');
+        }
+
+        // Rebuild <select> safely with DOM nodes (zero innerHTML)
+        while (audioOutputSelect.firstChild) audioOutputSelect.removeChild(audioOutputSelect.firstChild);
+        const defOpt = document.createElement('option');
+        defOpt.value = '';
+        defOpt.textContent = t('focusSpeakerDefault');
+        audioOutputSelect.appendChild(defOpt);
+
+        const seen = new Set(['']);
+        if (canRoute && navigator.mediaDevices && typeof navigator.mediaDevices.enumerateDevices === 'function') {
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                devices
+                    .filter(d => d.kind === 'audiooutput' && d.deviceId && d.deviceId !== 'default')
+                    .forEach((d) => {
+                        if (seen.has(d.deviceId)) return;
+                        seen.add(d.deviceId);
+                        const opt = document.createElement('option');
+                        opt.value = d.deviceId;
+                        opt.textContent = (d.label || '').trim() || d.deviceId;
+                        audioOutputSelect.appendChild(opt);
+                    });
+            } catch {
+                // Ignore enumeration errors
+            }
+        }
+        if (currentSinkId && !seen.has(currentSinkId)) {
+            const opt = document.createElement('option');
+            opt.value = currentSinkId;
+            opt.textContent = currentSinkLabel || t('focusSpeakerDefault');
+            audioOutputSelect.appendChild(opt);
+        }
+        audioOutputSelect.value = currentSinkId;
+        audioOutputSelect.disabled = !canRoute && audioOutputSelect.options.length <= 1;
+    };
+
     const syncControls = () => {
         document.querySelectorAll('[data-lang-choice]').forEach((btn) => {
             const active = btn.dataset.langChoice === state.lang;
@@ -38,6 +92,7 @@
         if (goalInput && goalInput !== document.activeElement) {
             goalInput.value = String(state.dailyGoalHours || 4);
         }
+        refreshAudioOutput();
         if (lastFeedback && feedbackEl && !feedbackEl.classList.contains('hidden')) {
             feedbackEl.textContent = t(lastFeedback.key, lastFeedback.vars);
         }
@@ -95,6 +150,21 @@
         }
     });
 
+    audioOutputSelect?.addEventListener('change', () => {
+        const val = audioOutputSelect.value || '';
+        const selectedOpt = audioOutputSelect.options[audioOutputSelect.selectedIndex];
+        const label = val ? (selectedOpt?.textContent || '') : '';
+        WorkApp.focusGuard?.setSpeakerSink?.(val, label);
+    });
+
+    btnPickSpeaker?.addEventListener('click', () => {
+        WorkApp.focusGuard?.pickSpeaker?.();
+    });
+
+    btnTestSpeaker?.addEventListener('click', () => {
+        WorkApp.focusGuard?.testAlarm?.();
+    });
+
     btnExport?.addEventListener('click', async () => {
         const payload = await store.buildFullBackupAsync();
         const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -146,6 +216,9 @@
     WorkApp.settings = {
         refreshLanguage() {
             syncControls();
+        },
+        refreshAudioOutput() {
+            refreshAudioOutput();
         }
     };
 

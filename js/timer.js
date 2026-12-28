@@ -118,7 +118,14 @@
 
     let lastTickTimestamp = null;
     let unrecordedWorkBuffer = 0;
+    let sessionLoggedSeconds = 0;
+    const sessionLoggedByKey = new Map(); // "YYYY-MM-DD|subjectId" -> seconds
     let resetConfirmTimerId = null;
+
+    const resetSessionTracking = () => {
+        sessionLoggedSeconds = 0;
+        sessionLoggedByKey.clear();
+    };
 
     const formatClock = (totalSec) => {
         const s = Math.max(0, Math.floor(totalSec));
@@ -207,6 +214,15 @@
     const setRunningState = (running) => {
         isRunning = running;
         document.body.classList.toggle('timer-running', running);
+        WorkApp.focusGuard?.onTimerStateChange?.(running && !isBreakSession);
+    };
+
+    const guardInterrupt = (action) => {
+        if (isRunning && !isBreakSession && WorkApp.focusGuard?.requiresPauseGate?.()) {
+            WorkApp.focusGuard.requestUnlock('pause', action);
+            return;
+        }
+        action();
     };
 
     const hideBreakOffer = () => {
@@ -217,8 +233,25 @@
         if (unrecordedWorkBuffer >= 1) {
             const wholeSeconds = Math.floor(unrecordedWorkBuffer);
             unrecordedWorkBuffer -= wholeSeconds;
-            store.addWorkSeconds(wholeSeconds, undefined, undefined, opts);
+            const dateKey = store.getTodayKey();
+            const subjectId = store.state.activeSubjectId || '';
+            const mapKey = `${dateKey}|${subjectId}`;
+            sessionLoggedSeconds += wholeSeconds;
+            sessionLoggedByKey.set(mapKey, (sessionLoggedByKey.get(mapKey) || 0) + wholeSeconds);
+            store.addWorkSeconds(wholeSeconds, dateKey, subjectId, opts);
         }
+    };
+
+    const forfeitCurrentSession = () => {
+        unrecordedWorkBuffer = 0;
+        for (const [mapKey, secs] of sessionLoggedByKey.entries()) {
+            if (secs <= 0) continue;
+            const sepIdx = mapKey.indexOf('|');
+            const dateKey = sepIdx >= 0 ? mapKey.slice(0, sepIdx) : mapKey;
+            const subjectId = sepIdx >= 0 ? mapKey.slice(sepIdx + 1) : '';
+            store.setWorkMinutes(-secs / 60, dateKey, subjectId);
+        }
+        resetSessionTracking();
     };
 
     const playSoftChime = () => {
@@ -279,6 +312,7 @@
                 remainingSeconds = 0;
                 hideResetConfirm();
                 stopTimer('statusDone');
+                resetSessionTracking();
                 setStartButtonKey('start');
                 remainingSeconds = initialSeconds;
                 updateDisplay(true);
@@ -313,6 +347,7 @@
         hideResetConfirm();
         hideBreakOffer();
         stopTimer('');
+        resetSessionTracking();
         setStartButtonKey('start');
         if (mode === 'timer') {
             remainingSeconds = initialSeconds;
@@ -348,12 +383,12 @@
     };
 
     btnStart.addEventListener('click', () => {
-        if (isRunning) stopTimer('statusPaused');
+        if (isRunning) guardInterrupt(() => stopTimer('statusPaused'));
         else startTimer();
     });
 
     btnReset.addEventListener('click', requestReset);
-    btnResetYes?.addEventListener('click', performReset);
+    btnResetYes?.addEventListener('click', () => guardInterrupt(performReset));
     btnResetNo?.addEventListener('click', hideResetConfirm);
 
     btnStartBreak?.addEventListener('click', () => {
@@ -388,28 +423,32 @@
 
     btnModeTimer.addEventListener('click', () => {
         if (mode === 'timer') return;
-        hideResetConfirm();
-        hideBreakOffer();
-        stopTimer('');
-        applyModeUI('timer');
-        setStartButtonKey('start');
-        remainingSeconds = initialSeconds;
-        updateDisplay(true);
-        store.setTimerPrefs?.({ mode: 'timer', presetMinutes, countWork: Boolean(chkCountWork?.checked) });
+        guardInterrupt(() => {
+            hideResetConfirm();
+            hideBreakOffer();
+            stopTimer('');
+            applyModeUI('timer');
+            setStartButtonKey('start');
+            remainingSeconds = initialSeconds;
+            updateDisplay(true);
+            store.setTimerPrefs?.({ mode: 'timer', presetMinutes, countWork: Boolean(chkCountWork?.checked) });
+        });
     });
 
     btnModeStopwatch.addEventListener('click', () => {
         if (mode === 'stopwatch') return;
-        hideResetConfirm();
-        hideBreakOffer();
-        isBreakSession = false;
-        stopTimer('');
-        applyModeUI('stopwatch');
-        chkCountWork.checked = true;
-        setStartButtonKey('start');
-        elapsedSeconds = 0;
-        updateDisplay(true);
-        store.setTimerPrefs?.({ mode: 'stopwatch', presetMinutes, countWork: true });
+        guardInterrupt(() => {
+            hideResetConfirm();
+            hideBreakOffer();
+            isBreakSession = false;
+            stopTimer('');
+            applyModeUI('stopwatch');
+            chkCountWork.checked = true;
+            setStartButtonKey('start');
+            elapsedSeconds = 0;
+            updateDisplay(true);
+            store.setTimerPrefs?.({ mode: 'stopwatch', presetMinutes, countWork: true });
+        });
     });
 
     chkCountWork?.addEventListener('change', () => {
@@ -420,28 +459,32 @@
 
     presetsRow.querySelectorAll('.preset-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
-            presetsRow.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            customInput.value = '';
-            const mins = Number(btn.dataset.mins);
-            const isBreak = btn.dataset.break === 'true';
-            setPresetMinutes(mins, isBreak);
-            if (!isBreak) {
-                presetMinutes = Math.max(1, Math.min(300, Math.round(mins)));
-                store.setTimerPrefs?.({ mode, presetMinutes, countWork: Boolean(chkCountWork?.checked) });
-            }
+            guardInterrupt(() => {
+                presetsRow.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                customInput.value = '';
+                const mins = Number(btn.dataset.mins);
+                const isBreak = btn.dataset.break === 'true';
+                setPresetMinutes(mins, isBreak);
+                if (!isBreak) {
+                    presetMinutes = Math.max(1, Math.min(300, Math.round(mins)));
+                    store.setTimerPrefs?.({ mode, presetMinutes, countWork: Boolean(chkCountWork?.checked) });
+                }
+            });
         });
     });
 
     customInput.addEventListener('change', () => {
         const raw = parseInt(customInput.value, 10);
         if (!Number.isNaN(raw) && raw > 0) {
-            const clamped = Math.max(1, Math.min(300, raw));
-            customInput.value = String(clamped);
-            presetsRow.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
-            setPresetMinutes(clamped, false);
-            presetMinutes = clamped;
-            store.setTimerPrefs?.({ mode, presetMinutes, countWork: Boolean(chkCountWork?.checked) });
+            guardInterrupt(() => {
+                const clamped = Math.max(1, Math.min(300, raw));
+                customInput.value = String(clamped);
+                presetsRow.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+                setPresetMinutes(clamped, false);
+                presetMinutes = clamped;
+                store.setTimerPrefs?.({ mode, presetMinutes, countWork: Boolean(chkCountWork?.checked) });
+            });
         }
     });
 
@@ -451,7 +494,7 @@
         const target = e.target;
         if (target && target.closest('input, textarea, select, button, [contenteditable="true"], dialog[open]')) return;
         e.preventDefault();
-        if (isRunning) stopTimer('statusPaused');
+        if (isRunning) guardInterrupt(() => stopTimer('statusPaused'));
         else startTimer();
     });
 
@@ -646,6 +689,16 @@
     WorkApp.timer = {
         refreshSubjectUI,
         flushWorkBuffer,
+        forfeitCurrentSession,
+        forcePause() {
+            if (isRunning) stopTimer('statusPaused');
+        },
+        getSessionLoggedSeconds() {
+            return sessionLoggedSeconds + Math.floor(unrecordedWorkBuffer);
+        },
+        isWorkRunning() {
+            return isRunning && !isBreakSession;
+        },
         applyPrefs(prefs) {
             if (isRunning || hasActiveProgress() || !prefs || typeof prefs !== 'object') return;
             const clean = store.sanitizeTimerPrefs ? store.sanitizeTimerPrefs(prefs) : prefs;
@@ -668,9 +721,17 @@
         }
     };
 
-    const handleUnloadFlush = () => flushWorkBuffer({ cloudThrottleMs: 0 });
-    window.addEventListener('beforeunload', handleUnloadFlush);
-    window.addEventListener('pagehide', handleUnloadFlush);
+    window.addEventListener('beforeunload', () => {
+        if (WorkApp.focusGuard?.shouldForfeitOnUnload?.()) return;
+        flushWorkBuffer({ cloudThrottleMs: 0 });
+    });
+    window.addEventListener('pagehide', () => {
+        if (WorkApp.focusGuard?.shouldForfeitOnUnload?.()) {
+            forfeitCurrentSession();
+            return;
+        }
+        flushWorkBuffer({ cloudThrottleMs: 0 });
+    });
     applyModeUI(mode);
     syncPresetUI(presetMinutes);
     refreshSubjectUI();
