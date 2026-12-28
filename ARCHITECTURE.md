@@ -19,7 +19,8 @@ FocusBoard is a zero-dependency static web app organized as small IIFE modules a
 | `js/timer.js` | Drift-resistant countdown & stopwatch, 3D split-flap controller, Web Audio chime, inline reset confirmation |
 | `js/whiteboard.js` | Incremental DOM reconciliation (`Map`), Pointer Events drag/resize, clipboard paste & file drop, GIF `<canvas>` freeze, undo toast |
 | `js/player.js` | Local audio deck, drag-and-drop, safe URL validation, `beforeunload` Object URL revocation |
-| `js/history.js` | Native `<dialog>` study log, unboxed summary strip, tap/hover/keyboard 14-day chart, collapsible manual adjustment |
+| `js/xlsx-export.js` | Zero-dependency pure-JS OOXML `.xlsx` builder (STORE ZIP + CRC-32, subject color styles, live formulas, formula-injection guard) |
+| `js/history.js` | Native `<dialog>` study log, unboxed summary strip, scrollable timeline with interval selector (`7d`/`14d`/`30d`/`90d`/`All`/custom), styled `.xlsx` export, collapsible manual adjustment |
 | `js/cloud-crypto.js` | Zero-knowledge client-side E2EE (`PBKDF2-SHA256`, `AES-256-GCM`, gzip, non-extractable `CryptoKey` in IndexedDB, Recovery Key) |
 | `js/cloud-sync.js` | Optional lazy-loaded Firebase Cloud Sync (Google/GitHub popup auth, always-on E2EE `schemaVersion: 2`, safe merge, GDPR delete) |
 | `js/settings.js` | Native `<dialog>` settings panel (`FR`/`EN`, daily goal, full `.json` export/import, Cloud Sync pre-warm trigger) |

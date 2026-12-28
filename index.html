@@ -23,6 +23,7 @@
     <script defer src="js/timer.js"></script>
     <script defer src="js/whiteboard.js"></script>
     <script defer src="js/player.js"></script>
+    <script defer src="js/xlsx-export.js"></script>
     <script defer src="js/history.js"></script>
     <script defer src="js/cloud-crypto.js"></script>
     <script defer src="js/cloud-sync.js"></script>
@@ -357,12 +358,22 @@
                     <h1 id="history-modal-title" data-i18n="historyTitle">Historique du temps de travail</h1>
                     <p class="modal-sub" data-i18n="historySub">Suivi de tes sessions enregistrées jour par jour</p>
                 </div>
-                <button type="button" id="btn-close-history" class="icon-btn" aria-label="Fermer" data-i18n-aria="closeAria">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                        <line x1="18" y1="6" x2="6" y2="18"></line>
-                        <line x1="6" y1="6" x2="18" y2="18"></line>
-                    </svg>
-                </button>
+                <div class="modal-header-actions">
+                    <button type="button" id="btn-export-history-xlsx" class="small-btn history-export-btn" title="Exporter la période en tableur .xlsx (Numbers, Excel, Google Sheets)" data-i18n-title="historyExportTitle">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                            <polyline points="7 10 12 15 17 10"></polyline>
+                            <line x1="12" y1="15" x2="12" y2="3"></line>
+                        </svg>
+                        <span data-i18n="historyExportBtn">Exporter .xlsx</span>
+                    </button>
+                    <button type="button" id="btn-close-history" class="icon-btn" aria-label="Fermer" data-i18n-aria="closeAria">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <line x1="18" y1="6" x2="6" y2="18"></line>
+                            <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                    </button>
+                </div>
             </div>
 
             <!-- Bandeau typographique unique (séparateurs verticaux fins, sans boîtes SaaS) -->
@@ -372,7 +383,7 @@
                     <strong id="stat-today" class="stat-value">0h 00m</strong>
                 </div>
                 <div class="summary-item">
-                    <span class="stat-label" data-i18n="statWeek">7 derniers jours</span>
+                    <span id="stat-period-label" class="stat-label" data-i18n="statWeek">7 derniers jours</span>
                     <strong id="stat-week" class="stat-value">0h 00m</strong>
                 </div>
                 <div class="summary-item">
@@ -387,13 +398,34 @@
 
             <hr class="modal-rule" aria-hidden="true">
 
-            <!-- Graphique 14 derniers jours posé directement sur la surface -->
+            <!-- Graphique chronologique scrollable posé directement sur la surface -->
             <div class="chart-section">
-                <div class="chart-header">
-                    <span data-i18n="last14Days">14 derniers jours</span>
-                    <span id="chart-hover-info" class="chart-hover-info">Survole une barre pour le détail</span>
+                <div class="history-range-bar">
+                    <div id="history-range-tabs" class="range-tabs" role="group" aria-label="Intervalle d'affichage" data-i18n-aria="historyRangeAria">
+                        <button type="button" class="range-btn" data-range="7" aria-pressed="false" data-i18n="range7d">7j</button>
+                        <button type="button" class="range-btn" data-range="14" aria-pressed="false" data-i18n="range14d">14j</button>
+                        <button type="button" class="range-btn active" data-range="30" aria-pressed="true" data-i18n="range30d">30j</button>
+                        <button type="button" class="range-btn" data-range="90" aria-pressed="false" data-i18n="range90d">90j</button>
+                        <button type="button" class="range-btn" data-range="all" aria-pressed="false" data-i18n="rangeAll">Tout</button>
+                        <button type="button" class="range-btn" data-range="custom" aria-pressed="false" data-i18n="rangeCustom">Perso</button>
+                    </div>
+                    <div class="history-window-nav">
+                        <button type="button" id="btn-history-prev" class="range-step-btn" aria-label="Période précédente" data-i18n-aria="rangePrevAria">‹</button>
+                        <span id="history-range-label" class="history-range-label"></span>
+                        <button type="button" id="btn-history-next" class="range-step-btn" aria-label="Période suivante" data-i18n-aria="rangeNextAria" disabled>›</button>
+                    </div>
                 </div>
-                <div id="history-chart" class="bar-chart"></div>
+                <div id="history-custom-range" class="history-custom-range hidden">
+                    <input type="date" id="history-custom-start" aria-label="Date de début" data-i18n-aria="customStartAria">
+                    <span class="history-custom-sep" aria-hidden="true">—</span>
+                    <input type="date" id="history-custom-end" aria-label="Date de fin" data-i18n-aria="customEndAria">
+                </div>
+                <div class="chart-header">
+                    <span id="chart-hover-info" class="chart-hover-info">Touche ou survole une barre pour le détail</span>
+                </div>
+                <div id="history-chart-scroller" class="bar-chart-scroller" tabindex="0" role="region" aria-label="Graphique chronologique du temps de travail" data-i18n-aria="historyChartAria">
+                    <div id="history-chart" class="bar-chart"></div>
+                </div>
                 <div id="history-subject-legend" class="subject-legend hidden"></div>
             </div>
 
