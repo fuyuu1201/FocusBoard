@@ -762,6 +762,7 @@ test.describe('Cloud Sync', () => {
 
         // 4. Firestore permission-denied error shows inline feedback
         await page.evaluate(() => {
+            window.WorkApp.cloudSync._resetManualSyncLimiterForTest();
             window.__fbMock.nextGetDocError = 'permission-denied';
         });
         await page.locator('#btn-cloud-sync-now').click();
@@ -770,6 +771,7 @@ test.describe('Cloud Sync', () => {
 
         // 5. In-flight getDoc + sign-out race: signing out mid-pull must NOT apply stale remote data
         await page.evaluate(() => {
+            window.WorkApp.cloudSync._resetManualSyncLimiterForTest();
             window.__fbMock.remoteDoc = {
                 ...window.__fbMock.remoteDoc,
                 notes: [
@@ -1439,6 +1441,50 @@ test.describe('Cloud Sync', () => {
         expect(afterAcctDel.deletedUsers).toBe(1);
         expect(afterAcctDel.reauthCalls).toBe(1);
         expect(afterAcctDel.noteCount).toBeGreaterThanOrEqual(1);
+
+        const health = await mon.assertClean();
+        expect(health.pageErrors).toEqual([]);
+        expect(health.cspViolations).toEqual([]);
+    });
+
+    test('manual Sync now enforces 5s cooldown and cached lockout after >5 syncs', async ({ page }) => {
+        const mon = attachStrictMonitors(page);
+        const mock = buildFirebaseMockRoutes();
+        await mock.install(page);
+
+        await page.goto('/');
+        await page.locator('#btn-open-settings').click();
+        await expect.poll(() => page.evaluate(() => window.__fbMock.config?.projectId)).toBe('fuyuu-study-sync');
+        await page.locator('#btn-cloud-google').click();
+        await expect(page.locator('#cloud-signed-in')).toBeVisible();
+        await setupVaultIfNeeded(page, 'LimitPass!2026');
+
+        const readsBefore = await page.evaluate(() => window.__fbMock.reads);
+        await page.locator('#btn-cloud-sync-now').click();
+        await expect.poll(() => page.evaluate(() => window.__fbMock.reads)).toBe(readsBefore + 1);
+        await expect(page.locator('#btn-cloud-sync-now')).toBeDisabled();
+        await expect(page.locator('#btn-cloud-sync-now')).toContainText(/\(\d+s\)/);
+
+        // Immediate programmatic call during 5s cooldown must NOT touch Firestore
+        await page.evaluate(() => window.WorkApp.cloudSync.syncNow('manual'));
+        expect(await page.evaluate(() => window.__fbMock.reads)).toBe(readsBefore + 1);
+
+        // Simulate 5 recent manual syncs in localStorage (cooldown expired) -> 6th attempt triggers cached lockout
+        await page.evaluate(() => {
+            const now = Date.now();
+            localStorage.setItem('focusboard_cloud_manual_sync_limit_v1', JSON.stringify({
+                timestamps: [now - 25000, now - 20000, now - 15000, now - 10000, now - 6000],
+                cooldownUntil: 0,
+                lockoutUntil: 0
+            }));
+            return window.WorkApp.cloudSync.syncNow('manual');
+        });
+        expect(await page.evaluate(() => window.__fbMock.reads)).toBe(readsBefore + 1);
+        await expect(page.locator('#btn-cloud-sync-now')).toBeDisabled();
+        await expect(page.locator('#cloud-feedback')).toContainText(/Trop de synchronisations manuelles|Too many manual syncs/i);
+
+        const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('focusboard_cloud_manual_sync_limit_v1') || '{}'));
+        expect(persisted.lockoutUntil).toBeGreaterThan(Date.now() + 30000);
 
         const health = await mon.assertClean();
         expect(health.pageErrors).toEqual([]);

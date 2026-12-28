@@ -34,7 +34,7 @@
         .map((t) => ({ title: t.title.slice(0, 140), src: t.src.trim() }));
 
     const MAX_AUDIO_TRACKS = 100;
-    const MAX_AUDIO_BYTES = 150 * 1024 * 1024; // 150 MB
+    const MAX_AUDIO_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB (streamed locally via Object URL)
     const ALLOWED_AUDIO_EXT_RE = /\.(mp3|m4a|ogg|oga|opus|wav|flac|webm|aac)$/i;
     const BLOCKED_AUDIO_EXT_RE = /\.(svg|svgz|html?|xhtml|xml|js|mjs|cjs|css|exe|sh)$/i;
     const createdBlobUrls = new Set();
@@ -105,37 +105,69 @@
     };
 
     const addAudioFiles = (fileList) => {
-        const files = Array.from(fileList || []).filter((file) => {
-            if (!file || file.size > MAX_AUDIO_BYTES) return false;
+        const incoming = Array.from(fileList || []);
+        if (incoming.length === 0) return;
+
+        let rejectedType = false;
+        let rejectedSize = false;
+        const files = incoming.filter((file) => {
+            if (!file) return false;
             const lower = String(file.name || '').toLowerCase();
-            if (BLOCKED_AUDIO_EXT_RE.test(lower)) return false;
+            if (BLOCKED_AUDIO_EXT_RE.test(lower)) {
+                rejectedType = true;
+                return false;
+            }
             const mime = String(file.type || '').toLowerCase();
-            if (mime === 'image/svg+xml' || mime === 'text/html' || mime === 'application/xhtml+xml' || mime === 'text/javascript') return false;
-            return mime.startsWith('audio/') || ALLOWED_AUDIO_EXT_RE.test(lower);
+            if (mime === 'image/svg+xml' || mime === 'text/html' || mime === 'application/xhtml+xml' || mime === 'text/javascript') {
+                rejectedType = true;
+                return false;
+            }
+            if (!(mime.startsWith('audio/') || ALLOWED_AUDIO_EXT_RE.test(lower))) {
+                rejectedType = true;
+                return false;
+            }
+            if (file.size > MAX_AUDIO_BYTES) {
+                rejectedSize = true;
+                return false;
+            }
+            return true;
         });
-        if (files.length === 0) return;
+
         const remainingSlots = Math.max(0, MAX_AUDIO_TRACKS - tracks.length);
-        if (remainingSlots === 0) return;
-        const firstNewIndex = tracks.length;
+        const rejectedLimit = files.length > remainingSlots;
+        const accepted = remainingSlots > 0 ? files.slice(0, remainingSlots) : [];
 
-        files.slice(0, remainingSlots).forEach((file) => {
-            const isWebm = String(file.name || '').toLowerCase().endsWith('.webm');
-            const blob = isWebm && !file.type
-                ? new Blob([file], { type: 'audio/webm' })
-                : file;
+        if (accepted.length > 0) {
+            const firstNewIndex = tracks.length;
 
-            const url = URL.createObjectURL(blob);
-            createdBlobUrls.add(url);
-            tracks.push({
-                title: String(file.name || 'Track').replace(/\.[^/.]+$/, '').slice(0, 140),
-                src: url
+            accepted.forEach((file) => {
+                const lower = String(file.name || '').toLowerCase();
+                let blob = file;
+                if (!file.type) {
+                    if (lower.endsWith('.webm')) {
+                        blob = new Blob([file], { type: 'audio/webm' });
+                    } else if (lower.endsWith('.m4a')) {
+                        blob = new Blob([file], { type: 'audio/mp4' });
+                    }
+                }
+
+                const url = URL.createObjectURL(blob);
+                createdBlobUrls.add(url);
+                tracks.push({
+                    title: String(file.name || 'Track').replace(/\.[^/.]+$/, '').slice(0, 140),
+                    src: url
+                });
             });
-        });
 
-        renderPlaylist();
-        if (currentIndex === -1) {
-            loadTrack(firstNewIndex, true);
+            renderPlaylist();
+            if (currentIndex === -1) {
+                loadTrack(firstNewIndex, true);
+            }
         }
+
+        if (rejectedLimit) WorkApp.whiteboard?.showNotice?.('audioErrLimit');
+        else if (rejectedSize) WorkApp.whiteboard?.showNotice?.('audioErrSize');
+        else if (rejectedType) WorkApp.whiteboard?.showNotice?.('audioErrType');
     };
 
     window.addEventListener('beforeunload', () => {
@@ -182,9 +214,16 @@
         audio.volume = Number(volumeSlider.value);
     });
 
-    audio.addEventListener('loadedmetadata', () => {
-        durationEl.textContent = formatTime(audio.duration);
-    });
+    const syncDuration = () => {
+        if (Number.isFinite(audio.duration) && audio.duration >= 0) {
+            durationEl.textContent = formatTime(audio.duration);
+        }
+    };
+
+    audio.addEventListener('loadedmetadata', syncDuration);
+    audio.addEventListener('durationchange', syncDuration);
+    audio.addEventListener('play', () => syncPlayIcon(true));
+    audio.addEventListener('pause', () => syncPlayIcon(false));
 
     audio.addEventListener('error', () => {
         syncPlayIcon(false);

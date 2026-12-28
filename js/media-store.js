@@ -5,7 +5,7 @@ window.WorkApp = window.WorkApp || {};
     const STORE_NAME = 'blobs';
     const DB_VERSION = 1;
     const MAX_PHOTO_DIM = 1200;
-    const MAX_BLOB_BYTES = 10 * 1024 * 1024; // 10 MB per image/GIF safety limit
+    const MAX_BLOB_BYTES = 30 * 1024 * 1024; // 30 MB per image/GIF safety limit
 
     const ALLOWED_MIME = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
     const BLOCKED_EXT_RE = /\.(svg|svgz|html?|xhtml|xml|js|mjs|cjs|css|php|exe|sh)$/i;

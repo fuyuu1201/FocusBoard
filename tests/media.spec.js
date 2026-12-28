@@ -95,4 +95,54 @@ test.describe('Photos, GIFs & IndexedDB Persistence', () => {
         expect(health.cspViolations).toEqual([]);
         expect(health.failedRequests).toEqual([]);
     });
+
+    test('enforces 30 MB per photo/GIF limit and 12 total media items cap', async ({ page }) => {
+        const mon = attachStrictMonitors(page);
+        await page.goto('/');
+
+        // Verify configured constants and >10 MB GIF acceptance + >30 MB rejection
+        const limits = await page.evaluate(async () => {
+            const gifHeader = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0, 0, 0]);
+            const gif15mb = new File([gifHeader], 'big.gif', { type: 'image/gif' });
+            Object.defineProperty(gif15mb, 'size', { value: 15 * 1024 * 1024 });
+            const res15 = await window.WorkApp.mediaStore.processImageFile(gif15mb);
+
+            const gif35mb = new File([gifHeader], 'too-big.gif', { type: 'image/gif' });
+            Object.defineProperty(gif35mb, 'size', { value: 35 * 1024 * 1024 });
+            const res35 = await window.WorkApp.mediaStore.processImageFile(gif35mb);
+
+            return {
+                maxBytes: window.WorkApp.mediaStore.MAX_BLOB_BYTES,
+                maxItems: window.WorkApp.store.MAX_MEDIA_ITEMS,
+                res15Ok: res15.ok,
+                res15Kind: res15.kind,
+                res35Ok: res35.ok,
+                res35Reason: res35.reason
+            };
+        });
+        expect(limits.maxBytes).toBe(30 * 1024 * 1024);
+        expect(limits.maxItems).toBe(12);
+        expect(limits.res15Ok).toBe(true);
+        expect(limits.res15Kind).toBe('gif');
+        expect(limits.res35Ok).toBe(false);
+        expect(limits.res35Reason).toBe('tooLarge');
+
+        // Upload 13 items at once -> only 12 are accepted and toast notifies the 12-item limit
+        const gifBuf = createTestGif(40, 30);
+        const files = Array.from({ length: 13 }, (_, i) => ({
+            name: `clip-${i + 1}.gif`,
+            mimeType: 'image/gif',
+            buffer: gifBuf
+        }));
+        await page.locator('#photo-file-input').setInputFiles(files);
+        await expect(page.locator('.media-note')).toHaveCount(12);
+        await expect(page.locator('#undo-toast')).toBeVisible();
+        await expect(page.locator('#undo-toast')).toContainText('12 photos/GIFs max');
+
+        const health = await mon.assertClean();
+        expect(health.consoleErrors).toEqual([]);
+        expect(health.pageErrors).toEqual([]);
+        expect(health.cspViolations).toEqual([]);
+        expect(health.failedRequests).toEqual([]);
+    });
 });

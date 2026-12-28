@@ -106,7 +106,7 @@
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
 
-    const MAX_JSON_BYTES = 30 * 1024 * 1024; // 30 MB import guard
+    const MAX_JSON_BYTES = 200 * 1024 * 1024; // 200 MB import guard
 
     importInput?.addEventListener('change', (e) => {
         const file = e.target.files?.[0];

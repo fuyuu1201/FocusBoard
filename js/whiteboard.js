@@ -905,11 +905,12 @@
 
     const addImageFiles = async (files, dropCoords = null) => {
         if (!mediaStore || !files || files.length === 0) return;
-        const maxItems = store.MAX_MEDIA_ITEMS || 60;
+        const maxItems = store.MAX_MEDIA_ITEMS || 12;
         const incoming = Array.from(files);
         let rejectedType = false;
         let rejectedSize = false;
         let rejectedLimit = false;
+        let rejectedStorage = false;
         let addedAny = false;
 
         for (let i = 0; i < incoming.length; i++) {
@@ -946,7 +947,12 @@
             x = Math.max(22, Math.min(maxX, x));
             y = Math.max(22, Math.min(maxY, y));
 
-            await mediaStore.putBlob(id, res.blob);
+            try {
+                await mediaStore.putBlob(id, res.blob);
+            } catch {
+                rejectedStorage = true;
+                continue;
+            }
 
             const item = {
                 id,
@@ -967,6 +973,7 @@
         }
 
         if (rejectedLimit) showNotice('uploadErrLimit');
+        else if (rejectedStorage) showNotice('uploadErrStorage');
         else if (rejectedSize) showNotice('uploadErrSize');
         else if (rejectedType) showNotice('uploadErrType');
     };

@@ -314,7 +314,7 @@ window.WorkApp = window.WorkApp || {};
         };
     };
 
-    const MAX_MEDIA_ITEMS = 60;
+    const MAX_MEDIA_ITEMS = 12;
     const sanitizeMedia = (raw) => {
         if (!Array.isArray(raw)) return null;
         const seen = new Set();

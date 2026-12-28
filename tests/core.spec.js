@@ -191,4 +191,50 @@ test.describe('Core FocusBoard Flows', () => {
         expect(health.pageErrors).toEqual([]);
         expect(health.cspViolations).toEqual([]);
     });
+
+    test('audio player accepts large local tracks (>150 MB) and notifies on invalid or >2 GB files', async ({ page }) => {
+        const mon = attachStrictMonitors(page);
+        await page.goto('/');
+
+        // Drop a synthetic 450 MB .m4a file (streams locally via Object URL, no RAM copy)
+        await page.evaluate(() => {
+            const card = document.getElementById('player-card');
+            const bigAudio = new File(['stub'], 'Minecraft Focus.m4a', { type: 'audio/mp4' });
+            Object.defineProperty(bigAudio, 'size', { value: 450 * 1024 * 1024 });
+            const evt = new Event('drop', { bubbles: true, cancelable: true });
+            Object.defineProperty(evt, 'dataTransfer', { value: { files: [bigAudio] } });
+            card.dispatchEvent(evt);
+        });
+        await expect(page.locator('.playlist-item')).toHaveCount(1);
+        await expect(page.locator('.playlist-item').first()).toContainText('Minecraft Focus');
+
+        // Dropping a >2 GB file shows a size notice toast instead of failing silently
+        await page.evaluate(() => {
+            const card = document.getElementById('player-card');
+            const hugeAudio = new File(['stub'], 'too-huge.m4a', { type: 'audio/mp4' });
+            Object.defineProperty(hugeAudio, 'size', { value: 2.5 * 1024 * 1024 * 1024 });
+            const evt = new Event('drop', { bubbles: true, cancelable: true });
+            Object.defineProperty(evt, 'dataTransfer', { value: { files: [hugeAudio] } });
+            card.dispatchEvent(evt);
+        });
+        await expect(page.locator('.playlist-item')).toHaveCount(1);
+        await expect(page.locator('#undo-toast')).toBeVisible();
+        await expect(page.locator('#undo-toast')).toContainText('2 Go');
+
+        // Dropping a blocked file type shows a type notice toast
+        await page.evaluate(() => {
+            const card = document.getElementById('player-card');
+            const badFile = new File(['<svg></svg>'], 'evil.svg', { type: 'image/svg+xml' });
+            const evt = new Event('drop', { bubbles: true, cancelable: true });
+            Object.defineProperty(evt, 'dataTransfer', { value: { files: [badFile] } });
+            card.dispatchEvent(evt);
+        });
+        await expect(page.locator('.playlist-item')).toHaveCount(1);
+        await expect(page.locator('#undo-toast')).toContainText('MP3');
+
+        const health = await mon.assertClean();
+        expect(health.consoleErrors).toEqual([]);
+        expect(health.pageErrors).toEqual([]);
+        expect(health.cspViolations).toEqual([]);
+    });
 });
