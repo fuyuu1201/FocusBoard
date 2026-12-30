@@ -45,6 +45,7 @@
     let isManualOpen = false;
     let hoveredDayKey = null;
     let selectedDayKey = null;
+    let editingDayKey = null;
     let activeRange = '30';
     let windowOffset = 0;
     let customStartKey = '';
@@ -894,7 +895,7 @@
         if (allEntries.length === 0 || rangeEntries.length === 0) {
             const tr = document.createElement('tr');
             const td = document.createElement('td');
-            td.colSpan = 3;
+            td.colSpan = 4;
             td.className = 'history-empty-cell';
             td.textContent = allEntries.length === 0 ? t('historyEmpty') : t('historyEmptyRange');
             tr.appendChild(td);
@@ -902,8 +903,30 @@
             return;
         }
 
+        const createPencilIcon = () => {
+            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.setAttribute('width', '13');
+            svg.setAttribute('height', '13');
+            svg.setAttribute('viewBox', '0 0 24 24');
+            svg.setAttribute('fill', 'none');
+            svg.setAttribute('stroke', 'currentColor');
+            svg.setAttribute('stroke-width', '2');
+            svg.setAttribute('stroke-linecap', 'round');
+            svg.setAttribute('stroke-linejoin', 'round');
+            svg.setAttribute('aria-hidden', 'true');
+            const p1 = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            p1.setAttribute('d', 'M12 20h9');
+            const p2 = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            p2.setAttribute('d', 'M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z');
+            svg.append(p1, p2);
+            return svg;
+        };
+
         rangeEntries.forEach(([dateKey, secs]) => {
             const tr = document.createElement('tr');
+            tr.dataset.dateKey = dateKey;
+            const isEditing = editingDayKey === dateKey;
+            if (isEditing) tr.classList.add('is-editing');
 
             const tdDate = document.createElement('td');
             if (dateKey === todayKey) {
@@ -941,8 +964,193 @@
             track.appendChild(fill);
             tdProg.appendChild(track);
 
-            tr.append(tdDate, tdDuration, tdProg);
+            const tdActions = document.createElement('td');
+            tdActions.className = 'history-actions-cell';
+            const editBtn = document.createElement('button');
+            editBtn.type = 'button';
+            editBtn.className = 'history-edit-btn';
+            editBtn.title = t('historyEditAria');
+            editBtn.setAttribute('aria-label', t('historyEditAria'));
+            editBtn.setAttribute('aria-expanded', String(isEditing));
+            editBtn.appendChild(createPencilIcon());
+            editBtn.addEventListener('click', () => {
+                editingDayKey = editingDayKey === dateKey ? null : dateKey;
+                renderHistoryModal();
+                if (editingDayKey === dateKey) {
+                    tbodyEl.querySelector('.history-edit-row .history-edit-hrs')?.focus();
+                }
+            });
+            tdActions.appendChild(editBtn);
+
+            tr.append(tdDate, tdDuration, tdProg, tdActions);
             tbodyEl.appendChild(tr);
+
+            if (isEditing) {
+                const editTr = document.createElement('tr');
+                editTr.className = 'history-edit-row';
+                const editTd = document.createElement('td');
+                editTd.colSpan = 4;
+
+                const form = document.createElement('form');
+                form.className = 'history-edit-form';
+
+                const editSegs = daySegs.length > 0
+                    ? daySegs
+                    : [{ id: '', name: t('colDuration'), color: null, secs }];
+
+                editSegs.forEach((seg) => {
+                    const segRow = document.createElement('div');
+                    segRow.className = 'history-edit-seg-row';
+                    segRow.dataset.subjectId = seg.id;
+
+                    const segLabel = document.createElement('span');
+                    segLabel.className = 'history-edit-seg-label';
+                    const dot = document.createElement('span');
+                    dot.className = 'subject-dot' + (!seg.id ? ' is-general' : '');
+                    if (seg.color) dot.style.backgroundColor = seg.color;
+                    const labelText = document.createElement('span');
+                    const displaySegName = seg.id
+                        ? seg.name
+                        : (editSegs.length === 1 ? t('colDuration') : t('subjectGeneral'));
+                    labelText.textContent = displaySegName;
+                    segLabel.append(dot, labelText);
+
+                    const inputsWrap = document.createElement('div');
+                    inputsWrap.className = 'history-edit-time-inputs';
+
+                    const hrs = Math.floor(seg.secs / 3600);
+                    const mins = Math.floor((seg.secs % 3600) / 60);
+
+                    const hrsInput = document.createElement('input');
+                    hrsInput.type = 'number';
+                    hrsInput.className = 'history-edit-hrs';
+                    hrsInput.min = '0';
+                    hrsInput.max = '24';
+                    hrsInput.step = '1';
+                    hrsInput.value = String(hrs);
+                    hrsInput.setAttribute('aria-label', t('historyEditHoursAria', { name: displaySegName }));
+
+                    const hrsUnit = document.createElement('span');
+                    hrsUnit.className = 'history-edit-unit';
+                    hrsUnit.textContent = 'h';
+
+                    const minsInput = document.createElement('input');
+                    minsInput.type = 'number';
+                    minsInput.className = 'history-edit-mins';
+                    minsInput.min = '0';
+                    minsInput.max = '59';
+                    minsInput.step = '1';
+                    minsInput.value = String(mins);
+                    minsInput.setAttribute('aria-label', t('historyEditMinsAria', { name: displaySegName }));
+
+                    const minsUnit = document.createElement('span');
+                    minsUnit.className = 'history-edit-unit';
+                    minsUnit.textContent = 'm';
+
+                    inputsWrap.append(hrsInput, hrsUnit, minsInput, minsUnit);
+                    segRow.append(segLabel, inputsWrap);
+                    form.appendChild(segRow);
+                });
+
+                const actionsRow = document.createElement('div');
+                actionsRow.className = 'history-edit-actions';
+
+                const delWrap = document.createElement('div');
+                delWrap.className = 'history-edit-delete-wrap';
+
+                const delBtn = document.createElement('button');
+                delBtn.type = 'button';
+                delBtn.className = 'small-btn is-danger history-edit-delete-btn';
+                delBtn.textContent = t('historyEditDelete');
+
+                const delConfirm = document.createElement('div');
+                delConfirm.className = 'history-edit-delete-confirm hidden';
+
+                const delQ = document.createElement('span');
+                delQ.className = 'reset-confirm-label';
+                delQ.textContent = t('historyEditDeleteConfirm');
+
+                const delYes = document.createElement('button');
+                delYes.type = 'button';
+                delYes.className = 'small-btn is-danger history-edit-delete-yes';
+                delYes.textContent = t('yes');
+
+                const delNo = document.createElement('button');
+                delNo.type = 'button';
+                delNo.className = 'small-btn history-edit-delete-no';
+                delNo.textContent = t('no');
+
+                delConfirm.append(delQ, delYes, delNo);
+                delWrap.append(delBtn, delConfirm);
+
+                delBtn.addEventListener('click', () => {
+                    delBtn.classList.add('hidden');
+                    delConfirm.classList.remove('hidden');
+                    delNo.focus();
+                });
+
+                delNo.addEventListener('click', () => {
+                    delConfirm.classList.add('hidden');
+                    delBtn.classList.remove('hidden');
+                });
+
+                delYes.addEventListener('click', () => {
+                    store.deleteHistoryDay(dateKey);
+                    editingDayKey = null;
+                    renderHistoryModal();
+                });
+
+                const saveWrap = document.createElement('div');
+                saveWrap.className = 'history-edit-save-wrap';
+
+                const cancelBtn = document.createElement('button');
+                cancelBtn.type = 'button';
+                cancelBtn.className = 'small-btn history-edit-cancel';
+                cancelBtn.textContent = t('cancel');
+                cancelBtn.addEventListener('click', () => {
+                    editingDayKey = null;
+                    renderHistoryModal();
+                });
+
+                const saveBtn = document.createElement('button');
+                saveBtn.type = 'submit';
+                saveBtn.className = 'btn-primary small history-edit-save';
+                saveBtn.textContent = t('historyEditSave');
+
+                saveWrap.append(cancelBtn, saveBtn);
+                actionsRow.append(delWrap, saveWrap);
+                form.appendChild(actionsRow);
+
+                form.addEventListener('keydown', (e) => {
+                    if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        editingDayKey = null;
+                        renderHistoryModal();
+                    }
+                });
+
+                form.addEventListener('submit', (e) => {
+                    e.preventDefault();
+                    const bySubject = {};
+                    let generalSeconds = 0;
+                    form.querySelectorAll('.history-edit-seg-row').forEach((segRow) => {
+                        const subjId = segRow.dataset.subjectId || '';
+                        const hVal = Math.max(0, Math.min(24, parseInt(segRow.querySelector('.history-edit-hrs')?.value, 10) || 0));
+                        const mVal = Math.max(0, Math.min(59, parseInt(segRow.querySelector('.history-edit-mins')?.value, 10) || 0));
+                        const totalSec = Math.min(86400, hVal * 3600 + mVal * 60);
+                        if (subjId) bySubject[subjId] = (bySubject[subjId] || 0) + totalSec;
+                        else generalSeconds += totalSec;
+                    });
+                    store.setDayBreakdown(dateKey, { bySubject, generalSeconds });
+                    editingDayKey = null;
+                    renderHistoryModal();
+                });
+
+                editTd.appendChild(form);
+                editTr.appendChild(editTd);
+                tbodyEl.appendChild(editTr);
+            }
         });
     };
 
@@ -960,6 +1168,7 @@
         }
         selectedDayKey = null;
         hoveredDayKey = null;
+        editingDayKey = null;
         renderHistoryModal({ scrollToLatest: true });
     });
 
@@ -968,6 +1177,7 @@
         windowOffset += 1;
         selectedDayKey = null;
         hoveredDayKey = null;
+        editingDayKey = null;
         renderHistoryModal({ scrollToLatest: true });
     });
 
@@ -976,6 +1186,7 @@
         windowOffset = Math.max(0, windowOffset - 1);
         selectedDayKey = null;
         hoveredDayKey = null;
+        editingDayKey = null;
         renderHistoryModal({ scrollToLatest: true });
     });
 
@@ -985,6 +1196,7 @@
         activeRange = 'custom';
         selectedDayKey = null;
         hoveredDayKey = null;
+        editingDayKey = null;
         renderHistoryModal({ scrollToLatest: true });
     });
 
@@ -994,6 +1206,7 @@
         activeRange = 'custom';
         selectedDayKey = null;
         hoveredDayKey = null;
+        editingDayKey = null;
         renderHistoryModal({ scrollToLatest: true });
     });
 
@@ -1015,6 +1228,7 @@
         isManualOpen = false;
         hoveredDayKey = null;
         selectedDayKey = null;
+        editingDayKey = null;
         activeRange = '30';
         windowOffset = 0;
         syncManualToggleLabel();

@@ -3402,7 +3402,7 @@ html[data-theme="architect"] .range-btn {
 /* Tableau minimaliste à filets horizontaux */
 .history-table-wrap {
     border-top: 1px solid var(--border-hair);
-    max-height: 200px;
+    max-height: 260px;
     overflow-y: auto;
     overflow-x: auto;
 }
@@ -3445,6 +3445,108 @@ html[data-theme="architect"] .range-btn {
     color: var(--ink-muted);
     padding: 20px 12px;
     border-bottom: none;
+}
+
+.history-actions-th,
+.history-actions-cell {
+    width: 34px;
+    text-align: right !important;
+    padding-right: 0 !important;
+}
+
+.history-edit-btn {
+    width: 26px;
+    height: 26px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink-muted);
+    border-radius: var(--radius-control);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.history-edit-btn:hover,
+.history-table tr.is-editing .history-edit-btn {
+    color: var(--ink-main);
+    background: var(--bg-hover);
+    border-color: var(--border-strong);
+}
+
+.history-edit-row td {
+    padding: 0 0 10px 0;
+    border-bottom: 1px solid var(--border-strong);
+}
+
+.history-edit-form {
+    background: var(--bg-recess);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-control);
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+}
+
+.history-edit-seg-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.history-edit-seg-label {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 0.78rem;
+    color: var(--ink-main);
+    min-width: 0;
+}
+
+.history-edit-time-inputs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.history-edit-hrs,
+.history-edit-mins {
+    width: 52px;
+    padding: 4px 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-control);
+    background: var(--bg-control);
+    color: var(--ink-main);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    text-align: right;
+}
+
+.history-edit-unit {
+    font-size: 0.74rem;
+    color: var(--ink-muted);
+    margin-right: 4px;
+}
+
+.history-edit-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    border-top: 1px solid var(--border-hair);
+    padding-top: 8px;
+}
+
+.history-edit-delete-confirm,
+.history-edit-save-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
 }
 
 .prog-track {
@@ -4629,6 +4731,12 @@ html[data-mode="dark"] .cloud-status-pill.is-setup .cloud-status-dot {
 
     .manual-form button[type="submit"] {
         min-height: 40px;
+    }
+
+    .history-edit-hrs,
+    .history-edit-mins {
+        font-size: 16px;
+        width: 60px;
     }
 
     .cloud-account-bar {

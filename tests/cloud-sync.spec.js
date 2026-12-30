@@ -1490,4 +1490,69 @@ test.describe('Cloud Sync', () => {
         expect(health.pageErrors).toEqual([]);
         expect(health.cspViolations).toEqual([]);
     });
+
+    test('propagates manual history edits and deletions via historyOverrides during merge', async ({ page }) => {
+        const mon = attachStrictMonitors(page);
+        await page.goto('/');
+
+        const merged = await page.evaluate(() => {
+            const now = Date.now();
+            const cs = window.WorkApp.cloudSync;
+            const local = {
+                schemaVersion: 1,
+                updatedAt: now,
+                notes: [],
+                tombstones: {},
+                subjects: [{ id: 's-phys', name: 'Physique', color: '#3E6B52', updatedAt: now }],
+                subjectTombstones: {},
+                history: {
+                    '2026-12-30': 8100, // edited down from 74100
+                    '2026-12-28': 1800  // unoverridden -> Math.max with remote (3600)
+                },
+                historyBySubject: {
+                    '2026-12-30': { 's-phys': 8100 },
+                    '2026-12-28': { 's-phys': 1800 }
+                },
+                historyOverrides: {
+                    '2026-12-30': now,
+                    '2026-12-29': now // deleted locally
+                },
+                preferences: { updatedAt: now }
+            };
+            const remote = {
+                schemaVersion: 1,
+                updatedAt: now - 5000,
+                notes: [],
+                tombstones: {},
+                subjects: [{ id: 's-phys', name: 'Physique', color: '#3E6B52', updatedAt: now - 5000 }],
+                subjectTombstones: {},
+                history: {
+                    '2026-12-30': 74100,
+                    '2026-12-29': 85800,
+                    '2026-12-28': 3600
+                },
+                historyBySubject: {
+                    '2026-12-30': { 's-phys': 74100 },
+                    '2026-12-29': { 's-phys': 85800 },
+                    '2026-12-28': { 's-phys': 3600 }
+                },
+                historyOverrides: {},
+                preferences: { updatedAt: now - 5000 }
+            };
+            return cs.mergeCloudState(local, remote, now);
+        });
+
+        expect(merged.history['2026-12-30']).toBe(8100);
+        expect(merged.historyBySubject['2026-12-30']).toEqual({ 's-phys': 8100 });
+        expect(merged.history).not.toHaveProperty('2026-12-29');
+        expect(merged.historyBySubject).not.toHaveProperty('2026-12-29');
+        expect(merged.history['2026-12-28']).toBe(3600);
+        expect(merged.historyBySubject['2026-12-28']).toEqual({ 's-phys': 3600 });
+        expect(merged.historyOverrides).toHaveProperty('2026-12-30');
+        expect(merged.historyOverrides).toHaveProperty('2026-12-29');
+
+        const health = await mon.assertClean();
+        expect(health.pageErrors).toEqual([]);
+        expect(health.cspViolations).toEqual([]);
+    });
 });

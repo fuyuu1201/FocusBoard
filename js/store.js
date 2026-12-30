@@ -14,6 +14,7 @@ window.WorkApp = window.WorkApp || {};
         goal: 'focusboard_goal_hours_v1',
         tombstones: 'focusboard_note_tombstones_v1',
         subjectTombstones: 'focusboard_subject_tombstones_v1',
+        historyOverrides: 'focusboard_history_overrides_v1',
         prefsUpdatedAt: 'focusboard_prefs_updated_v1',
         timerPrefs: 'focusboard_timer_prefs_v1',
         focusGuard: 'focusboard_focus_guard_v1'
@@ -233,6 +234,25 @@ window.WorkApp = window.WorkApp || {};
         return Object.assign({}, clean);
     };
 
+    const sanitizeHistoryOverrides = (raw, nowMs = Date.now()) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+        const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+        const entries = [];
+        for (const [dateKey, val] of Object.entries(raw)) {
+            if (FORBIDDEN_KEYS.has(dateKey) || !dateRe.test(dateKey)) continue;
+            const ts = sanitizeTimestamp(val, nowMs);
+            if (!ts) continue;
+            if (nowMs - ts > TOMBSTONE_TTL_MS) continue;
+            entries.push([dateKey, ts]);
+        }
+        entries.sort((a, b) => b[1] - a[1]);
+        const clean = Object.create(null);
+        for (let i = 0; i < Math.min(entries.length, MAX_HISTORY_DAYS); i++) {
+            clean[entries[i][0]] = entries[i][1];
+        }
+        return Object.assign({}, clean);
+    };
+
     const sanitizeTimerPrefs = (raw) => {
         const defaults = { mode: 'timer', presetMinutes: 25, countWork: true };
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults;
@@ -427,6 +447,11 @@ window.WorkApp = window.WorkApp || {};
     if (rawSubjectTombstones && Object.keys(rawSubjectTombstones).length !== Object.keys(cleanSubjectTombstones).length) {
         saveJSON(STORAGE_KEYS.subjectTombstones, cleanSubjectTombstones);
     }
+    const rawHistoryOverrides = loadJSON(STORAGE_KEYS.historyOverrides, null);
+    const cleanHistoryOverrides = sanitizeHistoryOverrides(rawHistoryOverrides || {});
+    if (rawHistoryOverrides && Object.keys(rawHistoryOverrides).length !== Object.keys(cleanHistoryOverrides).length) {
+        saveJSON(STORAGE_KEYS.historyOverrides, cleanHistoryOverrides);
+    }
     const loadedPrefsUpdatedAt = sanitizeTimestamp(safeGetItem(STORAGE_KEYS.prefsUpdatedAt));
     const loadedTimerPrefs = sanitizeTimerPrefs(loadJSON(STORAGE_KEYS.timerPrefs, null));
     const loadedFocusGuard = sanitizeFocusGuardPrefs(loadJSON(STORAGE_KEYS.focusGuard, null));
@@ -439,6 +464,7 @@ window.WorkApp = window.WorkApp || {};
         history: sanitizeHistory(loadedHistory) || {},
         subjects: cleanLoadedSubjects,
         subjectTombstones: cleanSubjectTombstones,
+        historyOverrides: cleanHistoryOverrides,
         historyBySubject: sanitizeHistoryBySubject(loadedHistoryBySubject) || {},
         activeSubjectId: validActiveSubject,
         mode: getEffectiveMode(),
@@ -556,6 +582,7 @@ window.WorkApp = window.WorkApp || {};
         sanitizeNote,
         sanitizeNotes,
         sanitizeTombstones,
+        sanitizeHistoryOverrides,
         sanitizeTimerPrefs,
         sanitizeFocusGuardPrefs,
         sanitizeMedia,
@@ -614,6 +641,17 @@ window.WorkApp = window.WorkApp || {};
         saveSubjects(opts = {}) {
             saveJSON(STORAGE_KEYS.subjects, state.subjects);
             if (opts.sync !== false) notifyCloudChange(opts);
+        },
+
+        saveHistoryOverrides() {
+            state.historyOverrides = sanitizeHistoryOverrides(state.historyOverrides);
+            saveJSON(STORAGE_KEYS.historyOverrides, state.historyOverrides);
+        },
+
+        markHistoryOverride(dateKey, ts = Date.now()) {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateKey || '')) || FORBIDDEN_KEYS.has(dateKey)) return;
+            state.historyOverrides[dateKey] = sanitizeTimestamp(ts) || Date.now();
+            this.saveHistoryOverrides();
         },
 
         saveHistory(opts = {}) {
@@ -699,6 +737,9 @@ window.WorkApp = window.WorkApp || {};
                 }
                 state.historyBySubject[dateKey][subjectId] = (state.historyBySubject[dateKey][subjectId] || 0) + seconds;
             }
+            if (state.historyOverrides && Object.prototype.hasOwnProperty.call(state.historyOverrides, dateKey)) {
+                this.markHistoryOverride(dateKey);
+            }
             const throttleMs = Number.isFinite(opts.cloudThrottleMs) ? opts.cloudThrottleMs : 120000;
             this.saveHistory(throttleMs > 0 ? { throttleMs } : {});
         },
@@ -740,7 +781,64 @@ window.WorkApp = window.WorkApp || {};
                     }
                 }
             }
+            if (deltaSec < 0 || (state.historyOverrides && Object.prototype.hasOwnProperty.call(state.historyOverrides, dateKey))) {
+                this.markHistoryOverride(dateKey);
+            }
             this.saveHistory();
+        },
+
+        setDayBreakdown(dateKey, { bySubject = {}, generalSeconds = 0 } = {}) {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateKey || ''))) return;
+            const MAX_DAY_SECONDS = 86400;
+            const validIds = new Set((state.subjects || []).map(s => s.id));
+            const cleanBySubject = {};
+            let subjSum = 0;
+
+            if (bySubject && typeof bySubject === 'object') {
+                for (const [subjId, rawSecs] of Object.entries(bySubject)) {
+                    if (!validIds.has(subjId)) continue;
+                    const secs = Math.max(0, Math.min(MAX_DAY_SECONDS, Math.round(Number(rawSecs) || 0)));
+                    if (secs <= 0) continue;
+                    cleanBySubject[subjId] = secs;
+                    subjSum += secs;
+                }
+            }
+
+            const cleanGeneral = Math.max(0, Math.min(MAX_DAY_SECONDS, Math.round(Number(generalSeconds) || 0)));
+            const total = Math.min(MAX_DAY_SECONDS, subjSum + cleanGeneral);
+
+            if (total <= 0) {
+                delete state.history[dateKey];
+                delete state.historyBySubject[dateKey];
+            } else {
+                if (subjSum > total && subjSum > 0) {
+                    const scale = total / subjSum;
+                    let scaledSum = 0;
+                    const entries = Object.entries(cleanBySubject);
+                    entries.forEach(([k, v], idx) => {
+                        const scaled = idx === entries.length - 1
+                            ? Math.max(0, total - scaledSum)
+                            : Math.round(v * scale);
+                        if (scaled <= 0) delete cleanBySubject[k];
+                        else {
+                            cleanBySubject[k] = scaled;
+                            scaledSum += scaled;
+                        }
+                    });
+                }
+                state.history[dateKey] = total;
+                if (Object.keys(cleanBySubject).length === 0) {
+                    delete state.historyBySubject[dateKey];
+                } else {
+                    state.historyBySubject[dateKey] = cleanBySubject;
+                }
+            }
+            this.markHistoryOverride(dateKey);
+            this.saveHistory({ throttleMs: 0 });
+        },
+
+        deleteHistoryDay(dateKey) {
+            this.setDayBreakdown(dateKey, { bySubject: {}, generalSeconds: 0 });
         },
 
         setVisualTheme(theme) {

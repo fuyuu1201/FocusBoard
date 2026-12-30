@@ -215,4 +215,71 @@ test.describe('History Timeline, Interval Selector & Styled XLSX Export', () => 
         expect(health.cspViolations).toEqual([]);
         expect(health.failedRequests).toEqual([]);
     });
+
+    test('edits logged day hours/minutes inline and deletes an erroneous day', async ({ page }) => {
+        const mon = attachStrictMonitors(page);
+        await page.goto('/');
+
+        const d0 = isoOffset(0);
+        const d1 = isoOffset(1);
+
+        await page.evaluate(({ d0, d1 }) => {
+            const subjects = [
+                { id: 'subj-phys', name: 'Physique', color: '#3E6B52', updatedAt: 1000 }
+            ];
+            const history = {
+                [d0]: 20 * 3600 + 35 * 60, // 20h 35m
+                [d1]: 23 * 3600 + 50 * 60  // 23h 50m
+            };
+            const historyBySubject = {
+                [d0]: { 'subj-phys': 20 * 3600 + 35 * 60 },
+                [d1]: { 'subj-phys': 23 * 3600 + 50 * 60 }
+            };
+            localStorage.setItem('focusboard_subjects_v1', JSON.stringify(subjects));
+            localStorage.setItem('focusboard_history_v1', JSON.stringify(history));
+            localStorage.setItem('focusboard_history_subjects_v1', JSON.stringify(historyBySubject));
+        }, { d0, d1 });
+
+        await page.reload();
+        await page.locator('#btn-open-history').click();
+        await expect(page.locator('#history-modal')).toHaveAttribute('open', '');
+        await expect(page.locator('#stat-today')).toHaveText('20h 35m');
+        await expect(page.locator('#history-tbody tr')).toHaveCount(2);
+
+        // Edit today: 20h 35m -> 2h 15m
+        const todayRow = page.locator(`#history-tbody tr[data-date-key="${d0}"]`);
+        await todayRow.locator('.history-edit-btn').click();
+        await expect(page.locator('.history-edit-row')).toBeVisible();
+        await page.locator('.history-edit-hrs').fill('2');
+        await page.locator('.history-edit-mins').fill('15');
+        await page.locator('.history-edit-save').click();
+
+        await expect(page.locator('.history-edit-row')).toHaveCount(0);
+        await expect(page.locator('#stat-today')).toHaveText('2h 15m');
+        await expect(page.locator('#header-today-total')).toHaveText('2h 15m');
+        await expect(todayRow.locator('.mono-cell')).toHaveText('2h 15m');
+
+        // Delete yesterday: 23h 50m -> removed
+        const yestRow = page.locator(`#history-tbody tr[data-date-key="${d1}"]`);
+        await yestRow.locator('.history-edit-btn').click();
+        await page.locator('.history-edit-delete-btn').click();
+        await expect(page.locator('.history-edit-delete-confirm')).toBeVisible();
+        await page.locator('.history-edit-delete-yes').click();
+
+        await expect(page.locator('#history-tbody tr')).toHaveCount(1);
+        await expect(page.locator('#stat-total')).toHaveText('2h 15m');
+
+        // Persist across reload
+        await page.reload();
+        await expect(page.locator('#header-today-total')).toHaveText('2h 15m');
+        await page.locator('#btn-open-history').click();
+        await expect(page.locator('#history-tbody tr')).toHaveCount(1);
+        await expect(page.locator('#stat-total')).toHaveText('2h 15m');
+
+        const health = await mon.assertClean();
+        expect(health.consoleErrors).toEqual([]);
+        expect(health.pageErrors).toEqual([]);
+        expect(health.cspViolations).toEqual([]);
+        expect(health.failedRequests).toEqual([]);
+    });
 });

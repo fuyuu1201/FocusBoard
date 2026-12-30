@@ -10,27 +10,27 @@
     <meta name="google-site-verification" content="tQockdjTeqqx85zbkzH5FpscG6JnzsoFmmvA8Cq_0Zs">
     <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
-    <script src="js/theme-init.js?v=1.5.1"></script>
+    <script src="js/theme-init.js?v=1.5.2"></script>
     <title>FocusBoard — Espace de travail</title>
 
-    <link rel="stylesheet" href="css/fonts.css?v=1.5.1">
-    <link rel="stylesheet" href="css/style.css?v=1.5.1">
-    <link rel="stylesheet" href="css/polish.css?v=1.5.1">
+    <link rel="stylesheet" href="css/fonts.css?v=1.5.2">
+    <link rel="stylesheet" href="css/style.css?v=1.5.2">
+    <link rel="stylesheet" href="css/polish.css?v=1.5.2">
 
     <!-- Playlist locale + modules applicatifs -->
-    <script defer src="audio/playlist.js?v=1.5.1"></script>
-    <script defer src="js/i18n.js?v=1.5.1"></script>
-    <script defer src="js/media-store.js?v=1.5.1"></script>
-    <script defer src="js/store.js?v=1.5.1"></script>
-    <script defer src="js/timer.js?v=1.5.1"></script>
-    <script defer src="js/focus-guard.js?v=1.5.1"></script>
-    <script defer src="js/whiteboard.js?v=1.5.1"></script>
-    <script defer src="js/player.js?v=1.5.1"></script>
-    <script defer src="js/xlsx-export.js?v=1.5.1"></script>
-    <script defer src="js/history.js?v=1.5.1"></script>
-    <script defer src="js/cloud-crypto.js?v=1.5.1"></script>
-    <script defer src="js/cloud-sync.js?v=1.5.1"></script>
-    <script defer src="js/settings.js?v=1.5.1"></script>
+    <script defer src="audio/playlist.js?v=1.5.2"></script>
+    <script defer src="js/i18n.js?v=1.5.2"></script>
+    <script defer src="js/media-store.js?v=1.5.2"></script>
+    <script defer src="js/store.js?v=1.5.2"></script>
+    <script defer src="js/timer.js?v=1.5.2"></script>
+    <script defer src="js/focus-guard.js?v=1.5.2"></script>
+    <script defer src="js/whiteboard.js?v=1.5.2"></script>
+    <script defer src="js/player.js?v=1.5.2"></script>
+    <script defer src="js/xlsx-export.js?v=1.5.2"></script>
+    <script defer src="js/history.js?v=1.5.2"></script>
+    <script defer src="js/cloud-crypto.js?v=1.5.2"></script>
+    <script defer src="js/cloud-sync.js?v=1.5.2"></script>
+    <script defer src="js/settings.js?v=1.5.2"></script>
 </head>
 <body data-mobile-tab="timer">
 
@@ -631,7 +631,7 @@
                 <form id="manual-log-form" class="manual-form hidden">
                     <input type="date" id="manual-date" aria-label="Date à ajuster" data-i18n-aria="manualDateAria" required>
                     <select id="manual-subject" class="manual-subject-select" aria-label="Matière pour cet ajustement" data-i18n-aria="manualSubjectAria"></select>
-                    <input type="number" id="manual-mins" min="-600" max="900" placeholder="+/- min" aria-label="Minutes à ajouter ou retirer" data-i18n-aria="manualMinsAria" data-i18n-placeholder="manualMinsPlaceholder" required>
+                    <input type="number" id="manual-mins" min="-1440" max="1440" placeholder="+/- min" aria-label="Minutes à ajouter ou retirer" data-i18n-aria="manualMinsAria" data-i18n-placeholder="manualMinsPlaceholder" required>
                     <button type="submit" class="small-btn" data-i18n="manualApply">Ajuster</button>
                 </form>
             </div>
@@ -643,6 +643,7 @@
                             <th data-i18n="colDate">Date</th>
                             <th data-i18n="colDuration">Durée travaillée</th>
                             <th id="history-progress-th">Progression (obj. 4h)</th>
+                            <th class="history-actions-th" aria-label="Actions"></th>
                         </tr>
                     </thead>
                     <tbody id="history-tbody"></tbody>

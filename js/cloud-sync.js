@@ -21,6 +21,7 @@ window.WorkApp = window.WorkApp || {};
         sanitizeHistoryBySubject,
         sanitizeNotes,
         sanitizeTombstones,
+        sanitizeHistoryOverrides,
         sanitizeTimerPrefs
     } = store;
 
@@ -102,6 +103,7 @@ window.WorkApp = window.WorkApp || {};
                 history: {},
                 subjects: [],
                 subjectTombstones: {},
+                historyOverrides: {},
                 historyBySubject: {},
                 preferences: sanitizePreferences(null, nowMs)
             };
@@ -113,6 +115,9 @@ window.WorkApp = window.WorkApp || {};
         const history = sanitizeHistory(top.history) || {};
         const subjects = sanitizeSubjects(top.subjects, nowMs) || [];
         const subjectTombstones = sanitizeTombstones(top.subjectTombstones, nowMs);
+        const historyOverrides = typeof sanitizeHistoryOverrides === 'function'
+            ? sanitizeHistoryOverrides(top.historyOverrides, nowMs)
+            : {};
         const historyBySubject = sanitizeHistoryBySubject(top.historyBySubject) || {};
         const preferences = sanitizePreferences(top.preferences, nowMs);
         const validSubjectIds = new Set(subjects.map((s) => s.id));
@@ -128,6 +133,7 @@ window.WorkApp = window.WorkApp || {};
             history,
             subjects,
             subjectTombstones,
+            historyOverrides,
             historyBySubject,
             preferences
         };
@@ -192,12 +198,39 @@ window.WorkApp = window.WorkApp || {};
         const finalNotes = mergedNotes.slice(0, MAX_NOTES);
         const finalTombstones = Object.assign({}, mergedTombstones);
 
-        // 4. Union daily history taking higher duration per date
+        // 4. Union history overrides (30-day TTL) and merge daily history
+        const mergedHistoryOverrides = Object.create(null);
+        for (const src of [local.historyOverrides, remote.historyOverrides]) {
+            for (const [dateKey, ts] of Object.entries(src || {})) {
+                if (FORBIDDEN_KEYS.has(dateKey) || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) continue;
+                if (nowMs - ts > TOMBSTONE_TTL_MS) continue;
+                mergedHistoryOverrides[dateKey] = Math.max(mergedHistoryOverrides[dateKey] || 0, ts);
+            }
+        }
+        const finalHistoryOverrides = Object.assign({}, mergedHistoryOverrides);
+
+        const allDateKeys = new Set([
+            ...Object.keys(local.history),
+            ...Object.keys(remote.history),
+            ...Object.keys(local.historyOverrides || {}),
+            ...Object.keys(remote.historyOverrides || {})
+        ]);
         const mergedHistory = Object.create(null);
-        for (const src of [local.history, remote.history]) {
-            for (const [dateKey, secs] of Object.entries(src)) {
-                if (FORBIDDEN_KEYS.has(dateKey)) continue;
-                mergedHistory[dateKey] = Math.max(mergedHistory[dateKey] || 0, secs);
+        for (const dateKey of allDateKeys) {
+            if (FORBIDDEN_KEYS.has(dateKey)) continue;
+            const localOv = (local.historyOverrides && hasOwn(local.historyOverrides, dateKey)) ? local.historyOverrides[dateKey] : 0;
+            const remoteOv = (remote.historyOverrides && hasOwn(remote.historyOverrides, dateKey)) ? remote.historyOverrides[dateKey] : 0;
+            if (localOv > remoteOv) {
+                if (hasOwn(local.history, dateKey) && local.history[dateKey] > 0) {
+                    mergedHistory[dateKey] = local.history[dateKey];
+                }
+            } else if (remoteOv > localOv) {
+                if (hasOwn(remote.history, dateKey) && remote.history[dateKey] > 0) {
+                    mergedHistory[dateKey] = remote.history[dateKey];
+                }
+            } else {
+                const maxVal = Math.max(local.history[dateKey] || 0, remote.history[dateKey] || 0);
+                if (maxVal > 0) mergedHistory[dateKey] = maxVal;
             }
         }
         const finalHistory = Object.assign({}, mergedHistory);
@@ -243,18 +276,42 @@ window.WorkApp = window.WorkApp || {};
         }
         const finalSubjectTombstones = Object.assign({}, mergedSubjectTombstones);
 
-        // 6. Union per-subject daily history taking higher duration, clamped to day total
+        // 6. Merge per-subject daily history respecting historyOverrides, clamped to day total
         const mergedBySubject = Object.create(null);
-        for (const src of [local.historyBySubject, remote.historyBySubject]) {
-            for (const [dateKey, perSubj] of Object.entries(src)) {
-                if (FORBIDDEN_KEYS.has(dateKey) || !isPlainObject(perSubj)) continue;
-                if (!mergedBySubject[dateKey]) mergedBySubject[dateKey] = Object.create(null);
+        const allSubjDateKeys = new Set([
+            ...Object.keys(local.historyBySubject),
+            ...Object.keys(remote.historyBySubject),
+            ...Object.keys(local.historyOverrides || {}),
+            ...Object.keys(remote.historyOverrides || {})
+        ]);
+        for (const dateKey of allSubjDateKeys) {
+            if (FORBIDDEN_KEYS.has(dateKey)) continue;
+            const dayCap = hasOwn(finalHistory, dateKey) ? finalHistory[dateKey] : 0;
+            if (dayCap <= 0) continue;
+
+            const localOv = (local.historyOverrides && hasOwn(local.historyOverrides, dateKey)) ? local.historyOverrides[dateKey] : 0;
+            const remoteOv = (remote.historyOverrides && hasOwn(remote.historyOverrides, dateKey)) ? remote.historyOverrides[dateKey] : 0;
+            let chosenSources;
+            if (localOv > remoteOv) {
+                chosenSources = local.historyBySubject[dateKey] ? [local.historyBySubject[dateKey]] : [];
+            } else if (remoteOv > localOv) {
+                chosenSources = remote.historyBySubject[dateKey] ? [remote.historyBySubject[dateKey]] : [];
+            } else {
+                chosenSources = [local.historyBySubject[dateKey], remote.historyBySubject[dateKey]].filter(Boolean);
+            }
+
+            if (chosenSources.length === 0) continue;
+            const dayMerged = Object.create(null);
+            for (const perSubj of chosenSources) {
+                if (!isPlainObject(perSubj)) continue;
                 for (const [subjId, secs] of Object.entries(perSubj)) {
                     if (FORBIDDEN_KEYS.has(subjId)) continue;
-                    const nextVal = Math.max(mergedBySubject[dateKey][subjId] || 0, secs);
-                    const cap = finalHistory[dateKey] || nextVal;
-                    mergedBySubject[dateKey][subjId] = Math.min(cap, nextVal);
+                    const nextVal = Math.max(dayMerged[subjId] || 0, secs);
+                    if (nextVal > 0) dayMerged[subjId] = Math.min(dayCap, nextVal);
                 }
+            }
+            if (Object.keys(dayMerged).length > 0) {
+                mergedBySubject[dateKey] = dayMerged;
             }
         }
         const finalHistoryBySubject = Object.create(null);
@@ -282,6 +339,7 @@ window.WorkApp = window.WorkApp || {};
             history: finalHistory,
             subjects: finalSubjects,
             subjectTombstones: finalSubjectTombstones,
+            historyOverrides: finalHistoryOverrides,
             historyBySubject: Object.assign({}, finalHistoryBySubject),
             preferences: chosenPrefs
         };
@@ -341,6 +399,7 @@ window.WorkApp = window.WorkApp || {};
             history: state.history,
             subjects: state.subjects,
             subjectTombstones: state.subjectTombstones,
+            historyOverrides: state.historyOverrides,
             historyBySubject: state.historyBySubject,
             preferences: {
                 updatedAt: state.prefsUpdatedAt || 0,
@@ -376,6 +435,7 @@ window.WorkApp = window.WorkApp || {};
             history: payload.history,
             subjects: sortedSubjects,
             subjectTombstones: payload.subjectTombstones,
+            historyOverrides: payload.historyOverrides,
             historyBySubject: payload.historyBySubject,
             preferences: payload.preferences
         }));
@@ -623,6 +683,7 @@ window.WorkApp = window.WorkApp || {};
             state.history = merged.history;
             state.subjects = merged.subjects;
             state.subjectTombstones = merged.subjectTombstones || {};
+            state.historyOverrides = merged.historyOverrides || {};
             state.historyBySubject = merged.historyBySubject;
 
             const allZ = [
@@ -636,6 +697,7 @@ window.WorkApp = window.WorkApp || {};
             saveJSONLocal(STORAGE_KEYS.history, state.history);
             saveJSONLocal(STORAGE_KEYS.subjects, state.subjects);
             saveJSONLocal(STORAGE_KEYS.subjectTombstones, state.subjectTombstones);
+            saveJSONLocal(STORAGE_KEYS.historyOverrides, state.historyOverrides);
             saveJSONLocal(STORAGE_KEYS.historyBySubject, state.historyBySubject);
 
             const prefs = merged.preferences;
