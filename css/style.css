@@ -1354,6 +1354,29 @@ html[data-mode="dark"] body.timer-running .flip-flap span {
     box-shadow: 0 1px 0 var(--control-ledge);
 }
 
+.btn-finish {
+    background: var(--bg-control);
+    color: var(--ink-main);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-control);
+    padding: 9px 12px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow: 0 2px 0 var(--control-ledge), inset 0 1px 0 var(--control-glint);
+    transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.14s ease;
+}
+
+.btn-finish:hover {
+    background: var(--bg-hover);
+}
+
+.btn-finish:active {
+    transform: translateY(1px);
+    box-shadow: 0 1px 0 var(--control-ledge);
+}
+
 .small-btn {
     border: 1px solid var(--border-strong);
     background: var(--bg-control);
@@ -4310,6 +4333,7 @@ html[data-mode="dark"] .cloud-status-pill.is-setup .cloud-status-dot {
 
     /* Timer & Audio touch ergonomics */
     #btn-timer-start,
+    #btn-timer-finish,
     #btn-timer-reset {
         min-height: 44px;
         font-size: 0.9rem;

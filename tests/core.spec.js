@@ -87,6 +87,7 @@ test.describe('Core FocusBoard Flows', () => {
         await expect(page.locator('#timer-display')).toHaveAttribute('aria-label', '25:00');
 
         // Silent no-op when clicking reset on untouched timer
+        await expect(page.locator('#btn-timer-finish')).toHaveClass(/hidden/);
         await page.locator('#btn-timer-reset').click();
         await expect(page.locator('#reset-confirm')).toHaveClass(/hidden/);
 
@@ -100,6 +101,7 @@ test.describe('Core FocusBoard Flows', () => {
         await expect(page.locator('#flip-group-hh')).toHaveClass(/hidden/);
         await page.locator('#btn-timer-start').click();
         await expect(page.locator('.flip-nameplate')).toHaveClass(/hidden/);
+        await expect(page.locator('#btn-timer-finish')).toBeVisible();
         await page.waitForTimeout(1300);
         const runningLabel = await page.locator('#timer-display').getAttribute('aria-label');
         expect(runningLabel).not.toBe('25:00');
@@ -114,24 +116,35 @@ test.describe('Core FocusBoard Flows', () => {
         await expect(page.locator('#reset-confirm')).toHaveClass(/hidden/);
         expect(await page.locator('#timer-display').getAttribute('aria-label')).not.toBe('25:00');
 
-        // Pause shows minimal 'En pause' label
+        // Pause shows minimal 'En pause' label and keeps Finish visible
         await page.locator('#btn-timer-start').click();
         await expect(page.locator('.flip-nameplate')).not.toHaveClass(/hidden/);
         await expect(page.locator('#timer-status')).toHaveText('En pause');
+        await expect(page.locator('#btn-timer-finish')).toBeVisible();
 
         // Confirm reset -> Oui
         await page.locator('#btn-timer-reset').click();
         await page.locator('#btn-reset-yes').click();
         await expect(page.locator('#timer-display')).toHaveAttribute('aria-label', '25:00');
         await expect(page.locator('.flip-nameplate')).toHaveClass(/hidden/);
+        await expect(page.locator('#btn-timer-finish')).toHaveClass(/hidden/);
 
-        // Chrono counts up
+        // Chrono counts up and Finish ends & saves the session cleanly
         await page.locator('#mode-stopwatch').click();
         await expect(page.locator('#timer-display')).toHaveAttribute('aria-label', '00:00');
+        await expect(page.locator('#btn-timer-finish')).toHaveClass(/hidden/);
         await page.locator('#btn-timer-start').click();
+        await expect(page.locator('#btn-timer-finish')).toBeVisible();
         await page.waitForTimeout(1300);
         expect(await page.locator('#timer-display').getAttribute('aria-label')).not.toBe('00:00');
         await page.locator('#btn-timer-start').click();
+        await expect(page.locator('#btn-timer-finish')).toBeVisible();
+        await expect(page.locator('#btn-timer-finish')).toHaveText('Terminer');
+        await page.locator('#btn-timer-finish').click();
+        await expect(page.locator('#timer-display')).toHaveAttribute('aria-label', '00:00');
+        await expect(page.locator('#timer-status')).toHaveText('Terminé');
+        await expect(page.locator('#btn-timer-start')).toHaveText('Démarrer');
+        await expect(page.locator('#btn-timer-finish')).toHaveClass(/hidden/);
 
         const health = await mon.assertClean();
         expect(health.dialogs).toEqual([]);

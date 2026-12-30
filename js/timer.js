@@ -13,6 +13,7 @@
     const btnStartBreak = document.getElementById('btn-start-break');
     const btnDismissBreak = document.getElementById('btn-dismiss-break');
     const btnStart = document.getElementById('btn-timer-start');
+    const btnFinish = document.getElementById('btn-timer-finish');
     const btnReset = document.getElementById('btn-timer-reset');
     const resetConfirmEl = document.getElementById('reset-confirm');
     const btnResetYes = document.getElementById('btn-reset-yes');
@@ -156,6 +157,12 @@
         return elapsedSeconds > 0.5;
     };
 
+    const updateFinishButton = () => {
+        if (!btnFinish) return;
+        const confirmOpen = Boolean(resetConfirmEl && !resetConfirmEl.classList.contains('hidden'));
+        btnFinish.classList.toggle('hidden', confirmOpen || !hasActiveProgress());
+    };
+
     const hideResetConfirm = () => {
         clearTimeout(resetConfirmTimerId);
         resetConfirmTimerId = null;
@@ -163,12 +170,14 @@
         resetConfirmEl.classList.add('hidden');
         btnReset?.classList.remove('hidden');
         btnStart?.classList.remove('hidden');
+        updateFinishButton();
     };
 
     const showResetConfirm = () => {
         if (!resetConfirmEl) return;
         clearTimeout(resetConfirmTimerId);
         btnStart?.classList.add('hidden');
+        btnFinish?.classList.add('hidden');
         btnReset?.classList.add('hidden');
         resetConfirmEl.classList.remove('hidden');
         btnResetNo?.focus();
@@ -209,6 +218,7 @@
         }
         document.title = isRunning ? `${formatted} · FocusBoard` : t('pageTitle');
         updateProgress();
+        updateFinishButton();
     };
 
     const setRunningState = (running) => {
@@ -357,6 +367,20 @@
         updateDisplay(true);
     };
 
+    const finishSession = () => {
+        hideResetConfirm();
+        hideBreakOffer();
+        stopTimer('statusDone');
+        resetSessionTracking();
+        setStartButtonKey('start');
+        if (mode === 'timer') {
+            remainingSeconds = initialSeconds;
+        } else {
+            elapsedSeconds = 0;
+        }
+        updateDisplay(true);
+    };
+
     const requestReset = () => {
         if (!hasActiveProgress()) return;
         showResetConfirm();
@@ -385,6 +409,11 @@
     btnStart.addEventListener('click', () => {
         if (isRunning) guardInterrupt(() => stopTimer('statusPaused'));
         else startTimer();
+    });
+
+    btnFinish?.addEventListener('click', () => {
+        if (!hasActiveProgress()) return;
+        guardInterrupt(finishSession);
     });
 
     btnReset.addEventListener('click', requestReset);
