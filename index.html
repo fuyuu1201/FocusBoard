@@ -10,27 +10,27 @@
     <meta name="google-site-verification" content="tQockdjTeqqx85zbkzH5FpscG6JnzsoFmmvA8Cq_0Zs">
     <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
-    <script src="js/theme-init.js?v=1.5.2"></script>
+    <script src="js/theme-init.js?v=1.5.3"></script>
     <title>FocusBoard — Espace de travail</title>
 
-    <link rel="stylesheet" href="css/fonts.css?v=1.5.2">
-    <link rel="stylesheet" href="css/style.css?v=1.5.2">
-    <link rel="stylesheet" href="css/polish.css?v=1.5.2">
+    <link rel="stylesheet" href="css/fonts.css?v=1.5.3">
+    <link rel="stylesheet" href="css/style.css?v=1.5.3">
+    <link rel="stylesheet" href="css/polish.css?v=1.5.3">
 
     <!-- Playlist locale + modules applicatifs -->
-    <script defer src="audio/playlist.js?v=1.5.2"></script>
-    <script defer src="js/i18n.js?v=1.5.2"></script>
-    <script defer src="js/media-store.js?v=1.5.2"></script>
-    <script defer src="js/store.js?v=1.5.2"></script>
-    <script defer src="js/timer.js?v=1.5.2"></script>
-    <script defer src="js/focus-guard.js?v=1.5.2"></script>
-    <script defer src="js/whiteboard.js?v=1.5.2"></script>
-    <script defer src="js/player.js?v=1.5.2"></script>
-    <script defer src="js/xlsx-export.js?v=1.5.2"></script>
-    <script defer src="js/history.js?v=1.5.2"></script>
-    <script defer src="js/cloud-crypto.js?v=1.5.2"></script>
-    <script defer src="js/cloud-sync.js?v=1.5.2"></script>
-    <script defer src="js/settings.js?v=1.5.2"></script>
+    <script defer src="audio/playlist.js?v=1.5.3"></script>
+    <script defer src="js/i18n.js?v=1.5.3"></script>
+    <script defer src="js/media-store.js?v=1.5.3"></script>
+    <script defer src="js/store.js?v=1.5.3"></script>
+    <script defer src="js/timer.js?v=1.5.3"></script>
+    <script defer src="js/focus-guard.js?v=1.5.3"></script>
+    <script defer src="js/whiteboard.js?v=1.5.3"></script>
+    <script defer src="js/player.js?v=1.5.3"></script>
+    <script defer src="js/xlsx-export.js?v=1.5.3"></script>
+    <script defer src="js/history.js?v=1.5.3"></script>
+    <script defer src="js/cloud-crypto.js?v=1.5.3"></script>
+    <script defer src="js/cloud-sync.js?v=1.5.3"></script>
+    <script defer src="js/settings.js?v=1.5.3"></script>
 </head>
 <body data-mobile-tab="timer">
 
@@ -57,6 +57,19 @@
                     <polyline points="12 7 12 12 15 14"></polyline>
                 </svg>
                 <span><span class="history-today-label"><span data-i18n="todayLabel">Aujourd'hui</span> : </span><strong id="header-today-total">0h 00m</strong></span>
+            </button>
+
+            <button type="button" id="btn-sound-toggle" class="icon-btn" aria-pressed="true" title="Sons du bureau activés — cliquer pour couper" aria-label="Sons du bureau activés — cliquer pour couper" data-i18n-title="soundToggleOnTitle" data-i18n-aria="soundToggleOnTitle">
+                <svg id="icon-sound-on" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                </svg>
+                <svg id="icon-sound-off" class="hidden" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                    <line x1="23" y1="9" x2="17" y2="15"></line>
+                    <line x1="17" y1="9" x2="23" y2="15"></line>
+                </svg>
             </button>
 
             <button type="button" id="btn-theme-toggle" class="icon-btn" title="Basculer mode clair / sombre" aria-label="Changer de mode" data-i18n-title="modeToggleTitle" data-i18n-aria="modeToggleAria">
@@ -255,7 +268,23 @@
 
                                 <div class="cctv-top-chassis">
                                     <span class="cctv-tape-label">CAM 01</span>
-                                    <span class="cctv-chassis-code" aria-hidden="true">PVM-08</span>
+                                    <div class="cctv-top-right">
+                                        <span class="cctv-chassis-code" aria-hidden="true">PVM-08</span>
+                                        <button type="button" id="btn-cctv-compact" class="cctv-compact-btn" aria-pressed="false" title="Réduire CAM 01" aria-label="Réduire CAM 01" data-i18n-title="focusSuperCompactBtn" data-i18n-aria="focusSuperCompactBtn">
+                                            <svg class="icon-cctv-min" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                                <polyline points="4 14 10 14 10 20"></polyline>
+                                                <polyline points="20 10 14 10 14 4"></polyline>
+                                                <line x1="14" y1="10" x2="21" y2="3"></line>
+                                                <line x1="3" y1="21" x2="10" y2="14"></line>
+                                            </svg>
+                                            <svg class="icon-cctv-max hidden" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                                <polyline points="15 3 21 3 21 9"></polyline>
+                                                <polyline points="9 21 3 21 3 15"></polyline>
+                                                <line x1="21" y1="3" x2="14" y2="10"></line>
+                                                <line x1="3" y1="21" x2="10" y2="14"></line>
+                                            </svg>
+                                        </button>
+                                    </div>
                                 </div>
 
                                 <div class="cctv-crt-well">
@@ -402,10 +431,17 @@
 
             <hr class="desk-divider" aria-hidden="true">
 
-            <!-- SECTION LECTEUR AUDIO (DECK STUDIO) -->
-            <section class="desk-section player-card" id="player-card" aria-label="Lecteur d'ambiance audio" data-i18n-aria="audioSectionAria">
+            <!-- SECTION LECTEUR AUDIO (BALADEUR CASSETTE) -->
+            <section class="desk-section player-card is-playlist-empty" id="player-card" aria-label="Lecteur d'ambiance audio" data-i18n-aria="audioSectionAria">
+                <span class="deck-screw deck-screw-tl" aria-hidden="true"></span>
+                <span class="deck-screw deck-screw-tr" aria-hidden="true"></span>
+                <span class="deck-screw deck-screw-bl" aria-hidden="true"></span>
+                <span class="deck-screw deck-screw-br" aria-hidden="true"></span>
                 <div class="card-header">
-                    <span class="section-title" data-i18n="audioTitle">Ambiance audio</span>
+                    <div class="deck-title-group">
+                        <span class="section-title" data-i18n="audioTitle">Ambiance audio</span>
+                        <span class="deck-model-badge" aria-hidden="true">WM-04</span>
+                    </div>
                     <label class="small-btn cursor-pointer" title="Ajouter des fichiers audio (MP3, WebM, M4A, OGG...)" data-i18n-title="addAudioTitle">
                         + Audio
                         <input type="file" id="audio-file-input" accept="audio/*,.mp3,.m4a,.ogg,.oga,.opus,.wav,.flac,.aac,.webm,audio/mp4,audio/x-m4a,audio/webm,video/webm" multiple hidden>
@@ -413,12 +449,19 @@
                 </div>
 
                 <div class="now-playing">
+                    <div class="cassette-window" aria-hidden="true">
+                        <span class="reel reel-l"></span>
+                        <span class="cassette-tape"></span>
+                        <span class="reel reel-r"></span>
+                    </div>
                     <div id="track-title" class="track-title">Aucune piste sélectionnée</div>
                     <div class="progress-row">
                         <span id="audio-current" class="time-code">0:00</span>
                         <input type="range" id="audio-seek" min="0" max="100" value="0" step="0.1" class="seek-slider" aria-label="Position de lecture" data-i18n-aria="seekAria">
                         <span id="audio-duration" class="time-code">0:00</span>
                     </div>
+                    <span class="cassette-screw cassette-screw-l" aria-hidden="true"></span>
+                    <span class="cassette-screw cassette-screw-r" aria-hidden="true"></span>
                 </div>
 
                 <div class="player-controls">
@@ -499,6 +542,10 @@
                         Aligner par priorité
                     </button>
 
+                    <button type="button" id="btn-clear-board" class="small-btn" title="Envoyer tous les éléments du tableau à la corbeille" data-i18n="clearBoardBtn" data-i18n-title="clearBoardTitle">
+                        Tout effacer
+                    </button>
+
                     <label class="track-toggle">
                         <input type="checkbox" id="chk-hide-done">
                         <span data-i18n="hideDone">Masquer faits</span>
@@ -513,6 +560,21 @@
                         <div class="board-ruler-left" aria-hidden="true"></div>
                     </div>
                     <div id="board-empty-state" class="board-empty hidden" aria-live="polite"></div>
+                </div>
+
+                <!-- CORBEILLE DE BUREAU (PLATE & SOBRE) -->
+                <div id="board-trash-wrap" class="board-trash-wrap">
+                    <button type="button" id="board-trash-bin" class="trash-bin-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="trash-modal" title="Corbeille (vide)" aria-label="Corbeille (vide)" data-i18n-title="trashBinTitle" data-i18n-aria="trashBinTitle">
+                        <span class="trash-bin-drop-hint" data-i18n="trashDropHint">Déposer pour jeter</span>
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="3 6 5 6 21 6"></polyline>
+                            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                            <path d="M10 11v6"></path>
+                            <path d="M14 11v6"></path>
+                            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+                        </svg>
+                        <span id="trash-bin-count" class="trash-bin-count hidden">0</span>
+                    </button>
                 </div>
             </div>
         </section>
@@ -543,6 +605,35 @@
 
     <!-- NOTIFICATION ANNULATION -->
     <div id="undo-toast" class="undo-toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- MODALE CORBEILLE (PAPIERS FROISSÉS, PHOTOS & GIFS) -->
+    <dialog id="trash-modal" class="app-dialog trash-dialog" closedby="any" aria-labelledby="trash-modal-title">
+        <div class="modal-card trash-modal-card" tabindex="-1">
+            <div class="modal-header">
+                <div>
+                    <div class="trash-modal-title-row">
+                        <h1 id="trash-modal-title" data-i18n="trashTitle">Corbeille</h1>
+                        <span id="trash-modal-count" class="trash-modal-count hidden">0</span>
+                    </div>
+                    <p class="modal-sub" data-i18n="trashModalSub">Clique sur Restaurer pour défroisser et remettre un élément sur le tableau.</p>
+                </div>
+                <div class="modal-header-actions">
+                    <button type="button" id="btn-trash-restore-all" class="small-btn trash-action-btn hidden" data-i18n="trashRestoreAllBtn">Tout restaurer</button>
+                    <button type="button" id="btn-trash-empty" class="small-btn trash-empty-btn hidden" data-i18n="trashEmptyBtn">Vider</button>
+                    <button type="button" id="btn-close-trash" class="icon-btn" aria-label="Fermer" data-i18n-aria="closeAria">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <line x1="18" y1="6" x2="6" y2="18"></line>
+                            <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <hr class="modal-rule" aria-hidden="true">
+
+            <div id="trash-modal-grid" class="trash-modal-grid"></div>
+        </div>
+    </dialog>
 
     <!-- MODALE HISTORIQUE DES HEURES (DIALOG NATIF, ÉPURÉ) -->
     <dialog id="history-modal" class="app-dialog history-dialog" closedby="any" aria-labelledby="history-modal-title">

@@ -58,6 +58,48 @@
         };
     }
 
+    // Petit « clac » de palette mécanique (minutes/heures uniquement, discret).
+    // Contrôlé par le bouton son de la barre supérieure.
+    let flipAudioCtx = null;
+    const unlockFlipAudio = () => {
+        try {
+            if (store.isUiSoundEnabled && !store.isUiSoundEnabled()) return;
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return;
+            flipAudioCtx = flipAudioCtx || new Ctx();
+            if (flipAudioCtx.state === 'suspended') {
+                flipAudioCtx.resume().catch(() => {});
+            }
+        } catch (_) { /* son facultatif */ }
+    };
+
+    const playFlipClick = () => {
+        try {
+            if (store.isUiSoundEnabled && !store.isUiSoundEnabled()) return;
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return;
+            flipAudioCtx = flipAudioCtx || new Ctx();
+            if (flipAudioCtx.state === 'suspended') {
+                flipAudioCtx.resume().catch(() => {});
+                return;
+            }
+            const now = flipAudioCtx.currentTime;
+            const len = Math.floor(flipAudioCtx.sampleRate * 0.04);
+            const buf = flipAudioCtx.createBuffer(1, len, flipAudioCtx.sampleRate);
+            const data = buf.getChannelData(0);
+            for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+            const src = flipAudioCtx.createBufferSource();
+            src.buffer = buf;
+            const filter = flipAudioCtx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.value = 1800;
+            const gain = flipAudioCtx.createGain();
+            gain.gain.value = 0.12;
+            src.connect(filter).connect(gain).connect(flipAudioCtx.destination);
+            src.start(now);
+        } catch (_) { /* son facultatif */ }
+    };
+
     const setCardValue = (unit, nextVal, animate = true) => {
         const ctrl = flipCards[unit];
         if (!ctrl) return;
@@ -91,6 +133,7 @@
         // Déclenche le basculement mécanique 3D
         void ctrl.card.offsetWidth;
         ctrl.card.classList.add('is-flipping');
+        if (unit !== 'ss' && unit !== 'seconds') playFlipClick();
 
         ctrl.timerId = setTimeout(() => {
             ctrl.bottomSpan.textContent = nextVal;
@@ -266,6 +309,7 @@
 
     const playSoftChime = () => {
         try {
+            if (store.isUiSoundEnabled && !store.isUiSoundEnabled()) return;
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
             const ctx = new AudioCtx();
             const now = ctx.currentTime;
@@ -407,6 +451,7 @@
     };
 
     btnStart.addEventListener('click', () => {
+        unlockFlipAudio();
         if (isRunning) guardInterrupt(() => stopTimer('statusPaused'));
         else startTimer();
     });
@@ -488,6 +533,7 @@
 
     presetsRow.querySelectorAll('.preset-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
+            unlockFlipAudio();
             guardInterrupt(() => {
                 presetsRow.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
                 btn.classList.add('active');

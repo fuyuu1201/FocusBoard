@@ -6,6 +6,7 @@
     const modal = document.getElementById('settings-modal');
     const btnOpen = document.getElementById('btn-open-settings');
     const btnClose = document.getElementById('btn-close-settings');
+    const btnSoundToggle = document.getElementById('btn-sound-toggle');
     const goalInput = document.getElementById('setting-daily-goal');
     const audioOutputSelect = document.getElementById('setting-audio-output');
     const audioOutputSub = document.getElementById('setting-audio-output-sub');
@@ -84,6 +85,7 @@
     };
 
     const syncControls = () => {
+        store.syncSoundToggleUI?.();
         document.querySelectorAll('[data-lang-choice]').forEach((btn) => {
             const active = btn.dataset.langChoice === state.lang;
             btn.classList.toggle('active', active);
@@ -97,6 +99,30 @@
             feedbackEl.textContent = t(lastFeedback.key, lastFeedback.vars);
         }
     };
+
+    btnSoundToggle?.addEventListener('click', () => {
+        const next = !store.isUiSoundEnabled?.();
+        store.setUiSoundEnabled?.(next);
+        if (next) {
+            try {
+                const Ctx = window.AudioContext || window.webkitAudioContext;
+                if (Ctx) {
+                    const ctx = new Ctx();
+                    const osc = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(540, ctx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(220, ctx.currentTime + 0.045);
+                    g.gain.setValueAtTime(0.08, ctx.currentTime);
+                    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.055);
+                    osc.connect(g).connect(ctx.destination);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.06);
+                    setTimeout(() => ctx.close?.().catch(() => {}), 140);
+                }
+            } catch { /* facultatif */ }
+        }
+    });
 
     btnOpen?.addEventListener('click', () => {
         clearFeedback();

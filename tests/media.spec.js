@@ -66,27 +66,32 @@ test.describe('Photos, GIFs & IndexedDB Persistence', () => {
         await expect(gifAfter).toHaveClass(/is-paused/);
         await expect.poll(() => photoAfter.locator('.media-img').evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
 
-        // Delete both items and verify IndexedDB blob cleanup
+        // Delete both items -> moved to trashbin with previews intact until emptied
         await photoAfter.hover();
         await photoAfter.locator('.media-del-btn').click();
         await expect(photoAfter).toHaveCount(0);
 
-        // Deleting a second item commits the first item's IndexedDB deletion immediately
         await gifAfter.hover();
         await gifAfter.locator('.media-del-btn').click();
         await expect(gifAfter).toHaveCount(0);
 
-        await page.waitForTimeout(200);
-        const remainingKeys = await page.evaluate(async () => {
-            return await window.WorkApp.mediaStore.getAllKeys();
-        });
-        // Second deleted item stays briefly for Undo window; force commit by checking reload prune
+        await expect(page.locator('#trash-bin-count')).toHaveText('2');
+        await page.locator('#board-trash-bin').click();
+        const trashModal = page.locator('#trash-modal');
+        await expect(trashModal).toBeVisible();
+        await expect(trashModal.locator('.trash-card.is-photo')).toHaveCount(1);
+        await expect(trashModal.locator('.trash-card.is-gif')).toHaveCount(1);
+        await expect.poll(() => trashModal.locator('.trash-card.is-photo .trash-media-img').evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
+        await expect.poll(() => trashModal.locator('.trash-card.is-gif .trash-media-img').evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
+
+        // Empty trashbin -> deletes IndexedDB blobs cleanly
+        await page.locator('#btn-trash-empty').click();
+        await expect(page.locator('#trash-bin-count')).toBeHidden();
         await page.reload();
         await page.waitForTimeout(250);
         const keysAfterReload = await page.evaluate(async () => {
             return await window.WorkApp.mediaStore.getAllKeys();
         });
-        expect(remainingKeys.length).toBeLessThanOrEqual(1);
         expect(keysAfterReload).toEqual([]);
 
         const health = await mon.assertClean();

@@ -208,6 +208,7 @@
     };
 
     const syncPlayIcon = (playing) => {
+        document.getElementById('player-card')?.classList.toggle('is-playing', playing);
         iconPlay.classList.toggle('hidden', playing);
         iconPause.classList.toggle('hidden', !playing);
     };
@@ -623,6 +624,7 @@
                 hasTrackError = false;
                 trackTitleEl.textContent = t('noTrack');
                 seekSlider.value = '0';
+                syncSliderVars(seekSlider);
                 currentEl.textContent = '0:00';
                 durationEl.textContent = '0:00';
                 syncPlayIcon(false);
@@ -650,10 +652,30 @@
         announce(t('trackDeletedAnnouncement', { title: removed.title }));
     };
 
+    const syncSliderVars = (slider) => {
+        if (!slider) return;
+        const min = Number(slider.min || 0);
+        const max = Number(slider.max || 100);
+        const val = Number(slider.value || 0);
+        const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0;
+        slider.style.setProperty('--attr-min', String(min));
+        slider.style.setProperty('--attr-max', String(max));
+        slider.style.setProperty('--control-value', String(val));
+        slider.style.setProperty('--slider-progress', `${pct.toFixed(2)}%`);
+    };
+
+    const syncDeckEmptyState = () => {
+        const isEmpty = tracks.length === 0;
+        playerCard?.classList.toggle('is-playlist-empty', isEmpty);
+        playerCard?.classList.toggle('has-tracks', !isEmpty);
+        playerCard?.classList.toggle('is-empty-deck', isEmpty);
+    };
+
     const renderPlaylist = () => {
         if (pointerDrag) endPointerDrag(false);
         if (kbGrab) exitKeyboardGrab({ silent: true });
 
+        syncDeckEmptyState();
         playlistEl.textContent = '';
         if (tracks.length === 0) {
             const empty = document.createElement('div');
@@ -815,6 +837,7 @@
         audio.src = track.src;
         trackTitleEl.textContent = track.title;
         seekSlider.value = '0';
+        syncSliderVars(seekSlider);
         currentEl.textContent = '0:00';
         durationEl.textContent = '0:00';
         savePlaylist();
@@ -1064,8 +1087,11 @@
     });
 
     audio.volume = Number(volumeSlider.value);
+    syncSliderVars(volumeSlider);
+    syncSliderVars(seekSlider);
     volumeSlider.addEventListener('input', () => {
         audio.volume = Number(volumeSlider.value);
+        syncSliderVars(volumeSlider);
     });
 
     const syncDuration = () => {
@@ -1091,10 +1117,12 @@
         if (isSeeking || !audio.duration) return;
         currentEl.textContent = formatTime(audio.currentTime);
         seekSlider.value = String((audio.currentTime / audio.duration) * 100);
+        syncSliderVars(seekSlider);
     });
 
     seekSlider.addEventListener('input', () => {
         isSeeking = true;
+        syncSliderVars(seekSlider);
         if (audio.duration) {
             currentEl.textContent = formatTime((Number(seekSlider.value) / 100) * audio.duration);
         }

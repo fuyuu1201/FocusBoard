@@ -17,7 +17,10 @@ window.WorkApp = window.WorkApp || {};
         historyOverrides: 'focusboard_history_overrides_v1',
         prefsUpdatedAt: 'focusboard_prefs_updated_v1',
         timerPrefs: 'focusboard_timer_prefs_v1',
-        focusGuard: 'focusboard_focus_guard_v1'
+        focusGuard: 'focusboard_focus_guard_v1',
+        trash: 'focusboard_trash_v1',
+        mediaTrash: 'focusboard_media_trash_v1',
+        uiSounds: 'focusboard_ui_sounds_v1'
     };
 
     const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -28,6 +31,9 @@ window.WorkApp = window.WorkApp || {};
     const VALID_FOCUS_MODES = new Set(['off', 'soft', 'hard', 'superhard']);
 
     const VALID_COLORS = new Set(['yellow', 'blue', 'green', 'rose', 'violet']);
+    const VALID_FASTENERS = new Set(['pin', 'clip', 'washi-pink', 'washi-dots', 'washi-stripe', 'tape', 'corners']);
+    const VALID_STICKERS = new Set(['', 'star', 'sparkle', 'heart', 'bolt', 'arrow', 'flower', 'check']);
+    const MAX_TRASH_ITEMS = 120;
     const SUBJECT_PALETTE = [
         '#3E6B52', // Forest
         '#C46A3B', // Terracotta
@@ -302,6 +308,7 @@ window.WorkApp = window.WorkApp || {};
             sinkLabel: '',
             dualScreen: false,
             allowPaper: true,
+            camCompact: true,
             calcSignature: null
         };
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults;
@@ -314,8 +321,9 @@ window.WorkApp = window.WorkApp || {};
         const sinkLabel = typeof raw.sinkLabel === 'string' ? raw.sinkLabel.trim().slice(0, 120) : '';
         const dualScreen = typeof raw.dualScreen === 'boolean' ? raw.dualScreen : false;
         const allowPaper = typeof raw.allowPaper === 'boolean' ? raw.allowPaper : true;
+        const camCompact = typeof raw.camCompact === 'boolean' ? raw.camCompact : true;
         const calcSignature = sanitizeCalcSignature(raw.calcSignature);
-        return { mode, intervalMinutes, sinkId, sinkLabel, dualScreen, allowPaper, calcSignature };
+        return { mode, intervalMinutes, sinkId, sinkLabel, dualScreen, allowPaper, camCompact, calcSignature };
     };
 
     const sanitizeNote = (raw, fallbackIndex = 0, nowMs = Date.now()) => {
@@ -333,8 +341,14 @@ window.WorkApp = window.WorkApp || {};
             : computeStableTilt(id);
         const createdAt = sanitizeTimestamp(raw.createdAt, nowMs);
         const updatedAt = sanitizeTimestamp(raw.updatedAt, nowMs);
+        const fastener = typeof raw.fastener === 'string' && VALID_FASTENERS.has(raw.fastener)
+            ? raw.fastener
+            : undefined;
+        const sticker = typeof raw.sticker === 'string' && VALID_STICKERS.has(raw.sticker)
+            ? raw.sticker
+            : '';
 
-        return {
+        const out = {
             id,
             text: typeof raw.text === 'string' ? raw.text.slice(0, 4000) : '',
             done: Boolean(raw.done),
@@ -344,9 +358,26 @@ window.WorkApp = window.WorkApp || {};
             y,
             zIndex,
             tilt,
+            sticker,
             createdAt,
             updatedAt
         };
+        if (fastener) out.fastener = fastener;
+        return out;
+    };
+
+    const sanitizeTrash = (raw, nowMs = Date.now()) => {
+        if (!Array.isArray(raw)) return [];
+        const seen = new Set();
+        const result = [];
+        raw.slice(0, MAX_TRASH_ITEMS).forEach((item, idx) => {
+            const clean = sanitizeNote(item, idx, nowMs);
+            if (!clean || FORBIDDEN_KEYS.has(clean.id) || seen.has(clean.id)) return;
+            seen.add(clean.id);
+            clean.deletedAt = sanitizeTimestamp(item.deletedAt, nowMs) || nowMs;
+            result.push(clean);
+        });
+        return result;
     };
 
     const sanitizeNotes = (raw, nowMs = Date.now()) => {
@@ -376,7 +407,14 @@ window.WorkApp = window.WorkApp || {};
             ? Math.max(-2.5, Math.min(2.5, Number(raw.tilt)))
             : computeStableTilt(id);
 
-        return {
+        const fastener = typeof raw.fastener === 'string' && VALID_FASTENERS.has(raw.fastener)
+            ? raw.fastener
+            : undefined;
+        const sticker = typeof raw.sticker === 'string' && VALID_STICKERS.has(raw.sticker)
+            ? raw.sticker
+            : '';
+
+        const out = {
             id,
             kind,
             x,
@@ -384,9 +422,26 @@ window.WorkApp = window.WorkApp || {};
             width,
             zIndex,
             tilt,
+            sticker,
             caption: typeof raw.caption === 'string' ? raw.caption.slice(0, 140) : '',
             paused: kind === 'gif' ? Boolean(raw.paused) : false
         };
+        if (fastener) out.fastener = fastener;
+        return out;
+    };
+
+    const sanitizeMediaTrash = (raw, nowMs = Date.now()) => {
+        if (!Array.isArray(raw)) return [];
+        const seen = new Set();
+        const result = [];
+        raw.slice(0, MAX_TRASH_ITEMS).forEach((item, idx) => {
+            const clean = sanitizeMediaItem(item, idx);
+            if (!clean || FORBIDDEN_KEYS.has(clean.id) || seen.has(clean.id)) return;
+            seen.add(clean.id);
+            clean.deletedAt = sanitizeTimestamp(item.deletedAt, nowMs) || nowMs;
+            result.push(clean);
+        });
+        return result;
     };
 
     const MAX_MEDIA_ITEMS = 12;
@@ -421,6 +476,13 @@ window.WorkApp = window.WorkApp || {};
         return VALID_LANGS.has(val) ? val : 'fr';
     };
 
+    const getStoredUiSounds = () => {
+        const raw = safeGetItem(STORAGE_KEYS.uiSounds);
+        if (raw === 'off') return false;
+        if (raw === 'on') return true;
+        return safeGetItem('focusboard.flipSound') !== 'off';
+    };
+
     const getStoredGoalHours = () => {
         const parsed = sanitizeGoalHours(safeGetItem(STORAGE_KEYS.goal));
         return parsed !== null ? parsed : 4;
@@ -430,6 +492,8 @@ window.WorkApp = window.WorkApp || {};
     const getEffectiveMode = () => getStoredMode() || getSystemMode();
 
     const loadedNotes = loadJSON(STORAGE_KEYS.notes, null);
+    const loadedTrash = loadJSON(STORAGE_KEYS.trash, []);
+    const loadedMediaTrash = loadJSON(STORAGE_KEYS.mediaTrash, []);
     const loadedMedia = loadJSON(STORAGE_KEYS.media, []);
     const loadedHistory = loadJSON(STORAGE_KEYS.history, {});
     const loadedSubjects = loadJSON(STORAGE_KEYS.subjects, []);
@@ -458,6 +522,8 @@ window.WorkApp = window.WorkApp || {};
 
     const state = {
         notes: Array.isArray(loadedNotes) ? (sanitizeNotes(loadedNotes) || []) : [],
+        trash: sanitizeTrash(loadedTrash),
+        mediaTrash: sanitizeMediaTrash(loadedMediaTrash),
         noteTombstones: cleanTombstones,
         media: Array.isArray(loadedMedia) ? (sanitizeMedia(loadedMedia) || []) : [],
         hasStoredNotes: Array.isArray(loadedNotes),
@@ -471,6 +537,7 @@ window.WorkApp = window.WorkApp || {};
         visualTheme: getStoredStyle(),
         theme: getEffectiveMode(),
         lang: getStoredLang(),
+        uiSoundsEnabled: getStoredUiSounds(),
         dailyGoalHours: getStoredGoalHours(),
         timerPrefs: loadedTimerPrefs,
         focusGuard: loadedFocusGuard,
@@ -555,6 +622,9 @@ window.WorkApp = window.WorkApp || {};
         STORAGE_KEYS,
         setMobileTab,
         VALID_COLORS,
+        VALID_FASTENERS,
+        VALID_STICKERS,
+        MAX_TRASH_ITEMS,
         VALID_STYLES,
         VALID_MODES,
         VALID_LANGS,
@@ -581,6 +651,8 @@ window.WorkApp = window.WorkApp || {};
         sanitizeHistoryBySubject,
         sanitizeNote,
         sanitizeNotes,
+        sanitizeTrash,
+        sanitizeMediaTrash,
         sanitizeTombstones,
         sanitizeHistoryOverrides,
         sanitizeTimerPrefs,
@@ -592,6 +664,45 @@ window.WorkApp = window.WorkApp || {};
             state.hasStoredNotes = true;
             saveJSON(STORAGE_KEYS.notes, state.notes);
             if (opts.sync !== false) notifyCloudChange(opts);
+        },
+
+        saveTrash() {
+            state.trash = sanitizeTrash(state.trash);
+            saveJSON(STORAGE_KEYS.trash, state.trash);
+        },
+
+        saveMediaTrash() {
+            state.mediaTrash = sanitizeMediaTrash(state.mediaTrash);
+            saveJSON(STORAGE_KEYS.mediaTrash, state.mediaTrash);
+        },
+
+        isUiSoundEnabled() {
+            return state.uiSoundsEnabled !== false;
+        },
+
+        syncSoundToggleUI() {
+            const enabled = this.isUiSoundEnabled();
+            const btn = document.getElementById('btn-sound-toggle');
+            const iconOn = document.getElementById('icon-sound-on');
+            const iconOff = document.getElementById('icon-sound-off');
+            iconOn?.classList.toggle('hidden', !enabled);
+            iconOff?.classList.toggle('hidden', enabled);
+            if (btn) {
+                btn.classList.toggle('is-muted', !enabled);
+                btn.setAttribute('aria-pressed', String(enabled));
+                const key = enabled ? 'soundToggleOnTitle' : 'soundToggleOffTitle';
+                const label = WorkApp.i18n ? WorkApp.i18n.t(key) : key;
+                btn.title = label;
+                btn.setAttribute('aria-label', label);
+            }
+        },
+
+        setUiSoundEnabled(enabled) {
+            const next = Boolean(enabled);
+            state.uiSoundsEnabled = next;
+            safeSetItem(STORAGE_KEYS.uiSounds, next ? 'on' : 'off');
+            safeSetItem('focusboard.flipSound', next ? 'on' : 'off');
+            this.syncSoundToggleUI();
         },
 
         saveTombstones() {

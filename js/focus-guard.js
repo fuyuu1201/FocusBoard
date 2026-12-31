@@ -28,6 +28,7 @@
     const cctvExpandModal = document.getElementById('cctv-expand-modal');
     const cctvModalSlot = document.getElementById('cctv-modal-slot');
     const btnCloseCctv = document.getElementById('btn-close-cctv');
+    const btnCctvCompact = document.getElementById('btn-cctv-compact');
     const superCanvasEl = document.getElementById('focus-super-canvas');
     const superVideoEl = document.getElementById('focus-super-video');
     const superStatusEl = document.getElementById('focus-super-status');
@@ -78,6 +79,7 @@
         sinkLabel: '',
         dualScreen: false,
         allowPaper: true,
+        camCompact: true,
         calcSignature: null
     };
     let mode = prefs.mode || 'off';
@@ -86,6 +88,8 @@
     let sinkLabel = prefs.sinkLabel || '';
     let dualScreen = Boolean(prefs.dualScreen);
     let allowPaper = prefs.allowPaper !== false;
+    // Always start CCTV as its compact strip on load; expands on click.
+    let camCompact = true;
     let calcSignature = prefs.calcSignature || null;
 
     if (chkDualScreen) chkDualScreen.checked = dualScreen;
@@ -156,9 +160,13 @@
         { lang: 'en-US', phoneOnly: false, text: 'No distractions. Get back to studying right now!' }
     ];
 
-    // Super Hard 100% client-side AI analyzer state (YOLO26n ONNX + MediaPipe FaceLandmarker)
+    // Super Hard 100% client-side AI analyzer state (RF-DETR Nano DINOv2 ONNX + MediaPipe FaceLandmarker)
     const ORT_WEB_URL = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/ort.min.mjs';
     const ORT_WASM_DIR = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/';
+    const RFDETR_ONNX_URL = 'https://huggingface.co/onnx-community/rfdetr_nano-ONNX/resolve/main/onnx/model_q4f16.onnx';
+    const RFDETR_INPUT_SIZE = 384;
+    const IMAGENET_MEAN = [0.485, 0.456, 0.406];
+    const IMAGENET_STD = [0.229, 0.224, 0.225];
     const YOLO26N_ONNX_URL = 'https://huggingface.co/onnx-community/yolo26n-ONNX/resolve/main/onnx/model.onnx';
     const YOLO_INPUT_SIZE = 640;
 
@@ -170,11 +178,12 @@
 
     let aiLoadPromise = null;
     let ortModule = null;
-    let yoloSession = null;
-    let yoloCanvas = null;
-    let yoloBuffer = null;
-    let yoloInFlight = false;
-    let lastYoloRes = null; // { phoneDet, personPresent }
+    let onnxSession = null;
+    let onnxModelKind = null; // 'rfdetr' | 'yolo26n'
+    let onnxCanvas = null;
+    let onnxBuffer = null;
+    let onnxInFlight = false;
+    let lastOnnxRes = null; // { phoneDet, personPresent, at }
     let aiObjectDetector = null;
     let aiFaceLandmarker = null;
     let aiReady = false;
@@ -214,7 +223,7 @@
     let absentSince = 0;
 
     const SUPER_PHONE_LIMIT_MS = 10000;     // >10s on phone -> alert
-    const SUPER_PHONE_HOLD_MS = 1800;       // brief flicker smoothing while holding phone
+    const SUPER_PHONE_HOLD_MS = 2500;       // brief flicker smoothing while holding phone
     const SUPER_GAZE_LIMIT_MS = 10000;      // >10s looking away -> alert
     const SUPER_DROWSY_LIMIT_MS = 6000;     // >6s eyes closed -> alert
     const SUPER_ABSENT_LIMIT_MS = 10000;    // >10s no face -> alert
@@ -228,6 +237,7 @@
             sinkLabel,
             dualScreen,
             allowPaper,
+            camCompact,
             calcSignature
         });
     };
@@ -283,6 +293,8 @@
         if (intervalValueEl) intervalValueEl.textContent = labelText;
     };
 
+    let notifSilentBlocked = false;
+
     const renderNotificationStatus = () => {
         if (!notifRowEl) return;
         if (mode === 'off') {
@@ -291,6 +303,7 @@
         }
         const perm = getNotifPermission();
         if (perm === 'granted') {
+            notifSilentBlocked = false;
             notifRowEl.classList.add('hidden');
             return;
         }
@@ -301,9 +314,14 @@
         } else {
             btnNotifPerm?.classList.add('hidden');
             if (notifNoticeEl) {
-                notifNoticeEl.textContent = perm === 'denied'
-                    ? t('focusNotifBlocked')
-                    : t('focusNotifUnavailable');
+                const isLocalNonHttps = window.location.protocol === 'http:' && window.location.hostname !== 'localhost';
+                if (perm === 'denied') {
+                    notifNoticeEl.textContent = (notifSilentBlocked || isLocalNonHttps)
+                        ? t('focusNotifBlockedHttp')
+                        : t('focusNotifBlocked');
+                } else {
+                    notifNoticeEl.textContent = t('focusNotifUnavailable');
+                }
                 notifNoticeEl.classList.remove('hidden');
             }
         }
@@ -359,6 +377,28 @@
         }
     };
 
+    const syncCassetteSlimMode = () => {
+        const sidebar = document.querySelector('.sidebar');
+        const playerCard = document.getElementById('player-card');
+        if (!sidebar || !playerCard) return;
+
+        const isSuper = mode === 'superhard';
+        const isExpandedInSidebar = isSuper && !camCompact && !Boolean(cctvExpandModal?.open);
+
+        sidebar.classList.toggle('is-cctv-expanded', isExpandedInSidebar);
+        sidebar.classList.remove('is-cctv-tight');
+        playerCard.classList.remove('is-slim');
+
+        if (!isExpandedInSidebar) return;
+
+        // Only shrink the cassette to its slim bottom bar if the sidebar
+        // would otherwise overflow vertically with both big cam and big cassette.
+        if (sidebar.scrollHeight > sidebar.clientHeight + 4) {
+            sidebar.classList.add('is-cctv-tight');
+            playerCard.classList.add('is-slim');
+        }
+    };
+
     const renderSuperUI = () => {
         if (!superPanelEl) return;
         const isSuper = mode === 'superhard';
@@ -366,12 +406,23 @@
         superOptionsEl?.classList.toggle('hidden', !isSuper);
 
         if (cctvShellEl) {
+            const isExpanded = Boolean(cctvExpandModal?.open);
+            cctvShellEl.classList.toggle('is-compact', camCompact && !isExpanded);
             cctvShellEl.classList.toggle('is-cam-live', camActive);
             let shellState = 'idle';
             if (superStatusLevel === 'away' || superIsAwayAlerting) shellState = 'alert';
             else if (superStatusLevel === 'warn') shellState = 'warn';
             else if (superStatusLevel === 'working') shellState = 'working';
             cctvShellEl.dataset.cctvState = shellState;
+        }
+        syncCassetteSlimMode();
+        if (btnCctvCompact) {
+            btnCctvCompact.setAttribute('aria-pressed', String(camCompact));
+            const label = t(camCompact ? 'focusSuperExpandCompactBtn' : 'focusSuperCompactBtn');
+            btnCctvCompact.title = label;
+            btnCctvCompact.setAttribute('aria-label', label);
+            btnCctvCompact.querySelector('.icon-cctv-min')?.classList.toggle('hidden', camCompact);
+            btnCctvCompact.querySelector('.icon-cctv-max')?.classList.toggle('hidden', !camCompact);
         }
 
         if (superStatusEl) {
@@ -470,6 +521,7 @@
         });
         panelEl?.classList.toggle('hidden', mode === 'off');
         hardPanelEl?.classList.toggle('hidden', !isHardLike());
+        cardEl.classList.toggle('is-details-open', Boolean(hardPanelEl?.open));
         if (warningBoxEl) {
             warningBoxEl.textContent = mode === 'superhard'
                 ? t('focusWarningSuperHard')
@@ -499,6 +551,7 @@
             return;
         }
         if (cctvExpandModal.open) return;
+        cctvShellEl.classList.remove('is-compact');
         cctvModalSlot.appendChild(cctvShellEl);
         if (typeof cctvExpandModal.showModal === 'function') {
             cctvExpandModal.showModal();
@@ -511,6 +564,7 @@
         if (cctvSidebarSlot && cctvShellEl && cctvShellEl.parentElement !== cctvSidebarSlot) {
             cctvSidebarSlot.appendChild(cctvShellEl);
         }
+        renderSuperUI();
     };
 
     const closeCctvExpanded = () => {
@@ -522,19 +576,61 @@
         }
     };
 
+    cctvShellEl?.addEventListener('click', (e) => {
+        if (!camCompact || cctvExpandModal?.open) return;
+        if (e.target.closest('#btn-focus-super-cam, #btn-cctv-compact')) return;
+        e.stopPropagation();
+        camCompact = false;
+        savePrefs();
+        renderSuperUI();
+    });
     cctvScreenEl?.addEventListener('click', (e) => {
         if (e.target.closest('button')) return;
         if (cctvExpandModal?.open) return;
+        if (camCompact) {
+            camCompact = false;
+            savePrefs();
+            renderSuperUI();
+            return;
+        }
         openCctvExpanded();
     });
     cctvScreenEl?.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.code === 'Space') {
             e.preventDefault();
-            if (!cctvExpandModal?.open) openCctvExpanded();
+            if (camCompact) {
+                camCompact = false;
+                savePrefs();
+                renderSuperUI();
+            } else if (!cctvExpandModal?.open) {
+                openCctvExpanded();
+            }
         }
     });
     btnCloseCctv?.addEventListener('click', closeCctvExpanded);
+    btnCctvCompact?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        camCompact = !camCompact;
+        savePrefs();
+        renderSuperUI();
+    });
     cctvExpandModal?.addEventListener('close', restoreCctvToSidebar);
+
+    hardPanelEl?.addEventListener('toggle', () => {
+        cardEl.classList.toggle('is-details-open', Boolean(hardPanelEl.open));
+        syncCassetteSlimMode();
+    });
+
+    const sidebarElForResize = document.querySelector('.sidebar');
+    if (sidebarElForResize && typeof ResizeObserver === 'function') {
+        const ro = new ResizeObserver(() => syncCassetteSlimMode());
+        ro.observe(sidebarElForResize);
+    }
+    const playlistElForResize = document.getElementById('playlist-container');
+    if (playlistElForResize && typeof MutationObserver === 'function') {
+        const mo = new MutationObserver(() => requestAnimationFrame(syncCassetteSlimMode));
+        mo.observe(playlistElForResize, { childList: true });
+    }
 
     // Safari fallback for closedby="any" on cctvExpandModal
     if (cctvExpandModal && !('closedBy' in HTMLDialogElement.prototype)) {
@@ -611,11 +707,29 @@
             renderNotificationStatus();
             return getNotifPermission();
         }
+        const t0 = performance.now();
         try {
-            const result = await Notification.requestPermission();
+            const result = await new Promise((resolve, reject) => {
+                let settled = false;
+                const finish = (val) => {
+                    if (settled) return;
+                    settled = true;
+                    resolve(val);
+                };
+                try {
+                    const maybePromise = Notification.requestPermission(finish);
+                    if (maybePromise && typeof maybePromise.then === 'function') {
+                        maybePromise.then(finish, reject);
+                    }
+                } catch (err) {
+                    reject(err);
+                }
+            });
+            notifSilentBlocked = result === 'denied' && (performance.now() - t0) < 180;
             renderNotificationStatus();
             return result;
         } catch {
+            notifSilentBlocked = (performance.now() - t0) < 180;
             renderNotificationStatus();
             return getNotifPermission();
         }
@@ -1428,107 +1542,171 @@
         }, 2000);
     };
 
-    const loadYolo26n = async () => {
+    const loadOnnxDetector = async () => {
         try {
             const ort = await import(ORT_WEB_URL);
             ort.env.wasm.wasmPaths = ORT_WASM_DIR;
             ort.env.wasm.numThreads = 1;
-            const resp = await fetch(YOLO26N_ONNX_URL);
-            if (!resp.ok) throw new Error('YOLO fetch failed');
-            const buf = new Uint8Array(await resp.arrayBuffer());
-            let sess = null;
-            try {
-                sess = await ort.InferenceSession.create(buf, { executionProviders: ['webgpu', 'wasm'] });
-            } catch {
-                sess = await ort.InferenceSession.create(buf, { executionProviders: ['wasm'] });
+            const createSession = async (buf) => {
+                try {
+                    return await ort.InferenceSession.create(buf, { executionProviders: ['webgpu', 'wasm'] });
+                } catch {
+                    return await ort.InferenceSession.create(buf, { executionProviders: ['wasm'] });
+                }
+            };
+
+            const candidates = [
+                { kind: 'rfdetr', url: RFDETR_ONNX_URL },
+                { kind: 'yolo26n', url: YOLO26N_ONNX_URL }
+            ];
+            for (const cand of candidates) {
+                try {
+                    const resp = await fetch(cand.url);
+                    if (!resp.ok) continue;
+                    const buf = new Uint8Array(await resp.arrayBuffer());
+                    const sess = await createSession(buf);
+                    ortModule = ort;
+                    onnxSession = sess;
+                    onnxModelKind = cand.kind;
+                    return true;
+                } catch {
+                    // Try next candidate
+                }
             }
-            ortModule = ort;
-            yoloSession = sess;
-            return true;
+            onnxSession = null;
+            onnxModelKind = null;
+            return false;
         } catch {
-            yoloSession = null;
+            onnxSession = null;
+            onnxModelKind = null;
             return false;
         }
     };
 
-    const runYolo26nFrame = (videoEl) => {
-        if (!yoloSession || !ortModule || yoloInFlight || !videoEl || videoEl.videoWidth <= 0) return;
-        yoloInFlight = true;
+    const runOnnxDetectorFrame = (videoEl) => {
+        if (!onnxSession || !ortModule || onnxInFlight || !videoEl || videoEl.videoWidth <= 0) return;
+        onnxInFlight = true;
         try {
-            if (!yoloCanvas) {
-                yoloCanvas = document.createElement('canvas');
-                yoloCanvas.width = YOLO_INPUT_SIZE;
-                yoloCanvas.height = YOLO_INPUT_SIZE;
-                yoloBuffer = new Float32Array(3 * YOLO_INPUT_SIZE * YOLO_INPUT_SIZE);
+            const isRfdetr = onnxModelKind === 'rfdetr';
+            const inputSize = isRfdetr ? RFDETR_INPUT_SIZE : YOLO_INPUT_SIZE;
+            if (!onnxCanvas || onnxCanvas.width !== inputSize) {
+                onnxCanvas = document.createElement('canvas');
+                onnxCanvas.width = inputSize;
+                onnxCanvas.height = inputSize;
+                onnxBuffer = new Float32Array(3 * inputSize * inputSize);
             }
-            const ctx = yoloCanvas.getContext('2d', { willReadFrequently: true });
+            const ctx = onnxCanvas.getContext('2d', { willReadFrequently: true });
             if (!ctx) {
-                yoloInFlight = false;
+                onnxInFlight = false;
                 return;
             }
             const vw = videoEl.videoWidth;
             const vh = videoEl.videoHeight;
-            // Letterbox to 640x640 preserving aspect ratio (prevents squashing tall phones)
-            const scale = Math.min(YOLO_INPUT_SIZE / vw, YOLO_INPUT_SIZE / vh);
-            const dw = Math.round(vw * scale);
-            const dh = Math.round(vh * scale);
-            const dx = Math.floor((YOLO_INPUT_SIZE - dw) / 2);
-            const dy = Math.floor((YOLO_INPUT_SIZE - dh) / 2);
+            const area = inputSize * inputSize;
+            let scale = 1;
+            let dx = 0;
+            let dy = 0;
 
-            ctx.fillStyle = '#727272';
-            ctx.fillRect(0, 0, YOLO_INPUT_SIZE, YOLO_INPUT_SIZE);
-            ctx.drawImage(videoEl, 0, 0, vw, vh, dx, dy, dw, dh);
-            const data = ctx.getImageData(0, 0, YOLO_INPUT_SIZE, YOLO_INPUT_SIZE).data;
-            const area = YOLO_INPUT_SIZE * YOLO_INPUT_SIZE;
-            for (let i = 0; i < area; i++) {
-                const p = i * 4;
-                yoloBuffer[i] = data[p] / 255;
-                yoloBuffer[area + i] = data[p + 1] / 255;
-                yoloBuffer[2 * area + i] = data[p + 2] / 255;
+            if (isRfdetr) {
+                // RF-DETR uses direct resize to 384x384 + ImageNet mean/std normalization
+                ctx.drawImage(videoEl, 0, 0, vw, vh, 0, 0, inputSize, inputSize);
+                const data = ctx.getImageData(0, 0, inputSize, inputSize).data;
+                const m0 = IMAGENET_MEAN[0], m1 = IMAGENET_MEAN[1], m2 = IMAGENET_MEAN[2];
+                const s0 = IMAGENET_STD[0], s1 = IMAGENET_STD[1], s2 = IMAGENET_STD[2];
+                for (let i = 0; i < area; i++) {
+                    const p = i * 4;
+                    onnxBuffer[i] = (data[p] / 255 - m0) / s0;
+                    onnxBuffer[area + i] = (data[p + 1] / 255 - m1) / s1;
+                    onnxBuffer[2 * area + i] = (data[p + 2] / 255 - m2) / s2;
+                }
+            } else {
+                // YOLO26n fallback: letterbox to 640x640 preserving aspect ratio
+                scale = Math.min(inputSize / vw, inputSize / vh);
+                const dw = Math.round(vw * scale);
+                const dh = Math.round(vh * scale);
+                dx = Math.floor((inputSize - dw) / 2);
+                dy = Math.floor((inputSize - dh) / 2);
+                ctx.fillStyle = '#727272';
+                ctx.fillRect(0, 0, inputSize, inputSize);
+                ctx.drawImage(videoEl, 0, 0, vw, vh, dx, dy, dw, dh);
+                const data = ctx.getImageData(0, 0, inputSize, inputSize).data;
+                for (let i = 0; i < area; i++) {
+                    const p = i * 4;
+                    onnxBuffer[i] = data[p] / 255;
+                    onnxBuffer[area + i] = data[p + 1] / 255;
+                    onnxBuffer[2 * area + i] = data[p + 2] / 255;
+                }
             }
-            const inputName = yoloSession.inputNames[0] || 'pixel_values';
-            const tensor = new ortModule.Tensor('float32', yoloBuffer, [1, 3, YOLO_INPUT_SIZE, YOLO_INPUT_SIZE]);
-            yoloSession.run({ [inputName]: tensor })
+
+            const inputName = onnxSession.inputNames[0] || 'pixel_values';
+            const tensor = new ortModule.Tensor('float32', onnxBuffer, [1, 3, inputSize, inputSize]);
+            onnxSession.run({ [inputName]: tensor })
                 .then((out) => {
                     const logits = out.logits?.data;
                     const boxes = out.pred_boxes?.data;
                     if (!logits || !boxes) return;
+                    const numClasses = out.logits?.dims?.[2] || (isRfdetr ? 91 : 80);
+                    const personIdx = isRfdetr ? 1 : 0;
+                    const phoneIdx = isRfdetr ? 77 : 67;
+                    const remoteIdx = isRfdetr ? 75 : 65;
+
                     let bestPhone = null;
-                    let bestPhoneScore = 0.20;
+                    let bestRank = 0;
                     let personPresent = false;
                     const numQueries = Math.floor(boxes.length / 4);
                     for (let q = 0; q < numQueries; q++) {
-                        const pScore = 1 / (1 + Math.exp(-logits[q * 80 + 0]));
+                        const base = q * numClasses;
+                        const pScore = 1 / (1 + Math.exp(-logits[base + personIdx]));
                         if (pScore >= 0.35) personPresent = true;
-                        // Check both class 67 ('cell phone') and class 65 ('remote' — common for titanium/silver iPhone backs)
-                        const phScore = 1 / (1 + Math.exp(-logits[q * 80 + 67]));
-                        const rmScore = 1 / (1 + Math.exp(-logits[q * 80 + 65]));
-                        const topScore = Math.max(phScore, rmScore);
-                        if (topScore >= bestPhoneScore) {
-                            bestPhoneScore = topScore;
-                            const cx = boxes[q * 4] * YOLO_INPUT_SIZE;
-                            const cy = boxes[q * 4 + 1] * YOLO_INPUT_SIZE;
-                            const bw = boxes[q * 4 + 2] * YOLO_INPUT_SIZE;
-                            const bh = boxes[q * 4 + 3] * YOLO_INPUT_SIZE;
-                            // Un-letterbox back into original video pixel coordinates
-                            const ox = Math.max(0, (cx - bw / 2 - dx) / scale);
-                            const oy = Math.max(0, (cy - bh / 2 - dy) / scale);
-                            const ow = Math.max(4, Math.min(vw - ox, bw / scale));
-                            const oh = Math.max(4, Math.min(vh - oy, bh / scale));
+
+                        // Check both 'cell phone' and 'remote' (modern smartphones held from behind often split probability across both)
+                        const phScore = 1 / (1 + Math.exp(-logits[base + phoneIdx]));
+                        const rmScore = 1 / (1 + Math.exp(-logits[base + remoteIdx]));
+                        const passes = phScore >= 0.18 ||
+                            rmScore >= 0.20 ||
+                            (phScore >= 0.10 && rmScore >= 0.10 && (phScore + rmScore) >= 0.26);
+                        if (!passes) continue;
+
+                        const ncx = boxes[q * 4];
+                        const ncy = boxes[q * 4 + 1];
+                        const nbw = boxes[q * 4 + 2];
+                        const nbh = boxes[q * 4 + 3];
+                        // Sanity filter: ignore tiny 1px noise or giant desk/background boxes
+                        if (nbw < 0.025 || nbh < 0.025 || (nbw * nbh) > 0.38) continue;
+
+                        const rank = Math.max(phScore, rmScore, (phScore >= 0.10 && rmScore >= 0.10) ? Math.min(0.95, phScore + rmScore * 0.5) : 0);
+                        if (rank > bestRank) {
+                            bestRank = rank;
+                            let ox, oy, ow, oh;
+                            if (isRfdetr) {
+                                ox = Math.max(0, (ncx - nbw / 2) * vw);
+                                oy = Math.max(0, (ncy - nbh / 2) * vh);
+                                ow = Math.max(4, Math.min(vw - ox, nbw * vw));
+                                oh = Math.max(4, Math.min(vh - oy, nbh * vh));
+                            } else {
+                                const cx = ncx * inputSize;
+                                const cy = ncy * inputSize;
+                                const bw = nbw * inputSize;
+                                const bh = nbh * inputSize;
+                                ox = Math.max(0, (cx - bw / 2 - dx) / scale);
+                                oy = Math.max(0, (cy - bh / 2 - dy) / scale);
+                                ow = Math.max(4, Math.min(vw - ox, bw / scale));
+                                oh = Math.max(4, Math.min(vh - oy, bh / scale));
+                            }
                             bestPhone = {
-                                categories: [{ categoryName: phScore >= rmScore ? 'cell phone' : 'remote', score: topScore }],
+                                categories: [{ categoryName: phScore >= rmScore ? 'cell phone' : 'remote', score: Math.max(phScore, rmScore) }],
                                 boundingBox: { originX: ox, originY: oy, width: ow, height: oh }
                             };
                         }
                     }
-                    lastYoloRes = { phoneDet: bestPhone, personPresent };
+                    lastOnnxRes = { phoneDet: bestPhone, personPresent, at: Date.now() };
                 })
                 .catch(() => {})
                 .finally(() => {
-                    yoloInFlight = false;
+                    onnxInFlight = false;
                 });
         } catch {
-            yoloInFlight = false;
+            onnxInFlight = false;
         }
     };
 
@@ -1543,9 +1721,9 @@
 
         aiLoadPromise = (async () => {
             try {
-                const [vision, yoloOk] = await Promise.all([
+                const [vision, onnxOk] = await Promise.all([
                     import(MEDIAPIPE_BUNDLE_URL),
-                    loadYolo26n()
+                    loadOnnxDetector()
                 ]);
                 const fileset = await vision.FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL);
 
@@ -1564,7 +1742,7 @@
                 };
 
                 const createObjectDetector = async () => {
-                    if (yoloOk) return null; // YOLO26n active — skip EfficientDet download
+                    if (onnxOk) return null; // RF-DETR / YOLO26n active — skip EfficientDet download
                     try {
                         return await createWithFallback(vision.ObjectDetector.createFromOptions, {
                             baseOptions: { modelAssetPath: MODEL_OBJECT_URL },
@@ -1620,6 +1798,7 @@
         absentSince = 0;
         phoneHitHistory = [];
         lastDetectedPhoneBox = null;
+        lastOnnxRes = null;
         superCountdownSec = null;
     };
 
@@ -1695,7 +1874,7 @@
 
         ctx2d.clearRect(0, 0, w, h);
 
-        if (!aiReady || (!yoloSession && !aiObjectDetector) || !aiFaceLandmarker || !timerWorking) return;
+        if (!aiReady || (!onnxSession && !aiObjectDetector) || !aiFaceLandmarker || !timerWorking) return;
 
         const now = Date.now();
         const ts = Math.max(performance.now(), lastVideoTs + 1);
@@ -1706,10 +1885,11 @@
         let personPresent = false;
         try {
             faceRes = aiFaceLandmarker.detectForVideo(superVideoEl, ts);
-            if (yoloSession) {
-                runYolo26nFrame(superVideoEl);
-                phoneDet = lastYoloRes?.phoneDet || null;
-                personPresent = Boolean(lastYoloRes?.personPresent);
+            if (onnxSession) {
+                runOnnxDetectorFrame(superVideoEl);
+                const fresh = lastOnnxRes && (now - lastOnnxRes.at) < 3500;
+                phoneDet = fresh ? (lastOnnxRes.phoneDet || null) : null;
+                personPresent = fresh ? Boolean(lastOnnxRes.personPresent) : false;
             } else if (aiObjectDetector) {
                 const objRes = aiObjectDetector.detectForVideo(superVideoEl, ts);
                 const detections = objRes?.detections || [];
@@ -1724,7 +1904,7 @@
             return;
         }
 
-        // 1. Phone & Person detection (YOLO26n ONNX primary / EfficientDet-Lite2 fallback)
+        // 1. Phone & Person detection (RF-DETR Nano DINOv2 ONNX primary / YOLO26n & EfficientDet-Lite2 fallback)
 
         let frameHasRealPhone = false;
 
@@ -2140,7 +2320,7 @@
             } else if (!isArmed()) {
                 stopCheckinLoop();
             }
-            if (fromUser) {
+            if (fromUser && clean !== 'superhard') {
                 requestNotifPermission();
             }
             if (isHardLike(clean)) {
@@ -2148,6 +2328,9 @@
                 if (timerWorking) startFocusPolling();
             }
             if (clean === 'superhard') {
+                if (prev !== 'superhard') {
+                    camCompact = true;
+                }
                 if (!camActive) {
                     setSuperStatus('focusSuperStatusIdle', 'idle');
                 }
