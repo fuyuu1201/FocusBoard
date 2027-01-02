@@ -47,9 +47,10 @@ window.WorkApp = window.WorkApp || {};
 
     const putBlob = async (id, blob) => {
         if (!id || !(blob instanceof Blob)) return;
+        const mime = String(blob.type || '').toLowerCase();
+        if (!ALLOWED_MIME.has(mime)) return;
         const buffer = await blob.arrayBuffer();
         const data = new Uint8Array(buffer);
-        const mime = blob.type || 'application/octet-stream';
         await runTx('readwrite', (store) => store.put({ id, data, mime, updatedAt: Date.now() }));
     };
 

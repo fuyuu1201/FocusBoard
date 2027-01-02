@@ -191,8 +191,13 @@ test.describe('Focus Guard Modes (Off / Soft / Hard / Super Hard)', () => {
         const holdBtn = page.locator('#btn-focus-unlock-hold');
         await expect(holdBtn).toBeDisabled();
 
-        // Solve math challenge
-        const expected = await page.locator('#focus-unlock-input').getAttribute('data-expected');
+        // Solve math challenge (no data-expected leak in DOM; parse expression text directly)
+        expect(await page.locator('#focus-unlock-input').getAttribute('data-expected')).toBeNull();
+        const exprText = (await page.locator('#focus-unlock-expr').textContent()) || '';
+        const m = exprText.match(/(\d+)\s*[×*]\s*(\d+)\s*([+\-−])\s*(\d+)/);
+        expect(m).not.toBeNull();
+        const a = Number(m[1]), b = Number(m[2]), op = m[3], c = Number(m[4]);
+        const expected = op === '+' ? a * b + c : a * b - c;
         await page.locator('#focus-unlock-input').fill(String(expected));
         await expect(holdBtn).toBeEnabled();
 
@@ -472,6 +477,75 @@ test.describe('Focus Guard Modes (Off / Soft / Hard / Super Hard)', () => {
         expect(spokenEn.length).toBeGreaterThanOrEqual(1);
         expect(spokenEn[0].lang).toBe('en-US');
         await expect(page.locator('#focus-exit-lost-label')).toHaveText('SESSION TIME THAT WILL BE LOST');
+
+        const health = await mon.assertClean();
+        expect(health.consoleErrors).toEqual([]);
+        expect(health.pageErrors).toEqual([]);
+        expect(health.cspViolations).toEqual([]);
+        expect(health.failedRequests).toEqual([]);
+    });
+
+    test('Pass 1 security: tight CSP (no jsdelivr/gstatic in script-src), concurrent getUserMedia dedupe, track ended & pagehide cleanup', async ({ page }) => {
+        const mon = attachStrictMonitors(page);
+        await page.addInitScript(() => {
+            window.__camCalls = 0;
+            window.__camStops = 0;
+            window.__camTrackListeners = [];
+            window.__resolveCam = null;
+            if (navigator.mediaDevices) {
+                navigator.mediaDevices.getUserMedia = () => {
+                    window.__camCalls += 1;
+                    return new Promise((resolve) => {
+                        window.__resolveCam = () => {
+                            const fakeStream = new MediaStream();
+                            const track = {
+                                stop: () => { window.__camStops += 1; },
+                                addEventListener: (ev, fn) => {
+                                    if (ev === 'ended') window.__camTrackListeners.push(fn);
+                                }
+                            };
+                            fakeStream.getTracks = () => [track];
+                            resolve(fakeStream);
+                        };
+                    });
+                };
+            }
+        });
+
+        await page.goto('/');
+
+        // F-01 / S-06 / S-08: CSP script-src excludes cdn.jsdelivr.net and gstatic.com; worker-src restricts to 'self' blob:
+        const csp = await page.evaluate(() => document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') || '');
+        const scriptSrc = csp.match(/script-src[^;]+/)?.[0] || '';
+        expect(scriptSrc).not.toContain('cdn.jsdelivr.net');
+        expect(scriptSrc).not.toContain('gstatic.com');
+        expect(csp).toContain("worker-src 'self' blob:");
+
+        // F-03: Trigger Super Hard + rapid extra click on camera switch while getUserMedia is pending -> only 1 getUserMedia call!
+        await page.locator('[data-focus-choice="superhard"]').click();
+        await expect.poll(() => page.evaluate(() => window.__camCalls)).toBe(1);
+        await page.locator('#btn-focus-super-cam').click();
+        await page.waitForTimeout(100);
+        expect(await page.evaluate(() => window.__camCalls)).toBe(1);
+
+        // Resolve getUserMedia -> camera becomes active, then simulate hardware track 'ended' event -> camera flips off
+        await page.evaluate(() => window.__resolveCam?.());
+        await expect(page.locator('#btn-focus-super-cam')).toHaveAttribute('aria-checked', 'true');
+
+        await page.evaluate(() => {
+            window.__camTrackListeners.forEach((fn) => fn());
+        });
+        await expect(page.locator('#btn-focus-super-cam')).toHaveAttribute('aria-checked', 'false');
+        expect(await page.evaluate(() => window.__camStops)).toBe(1);
+
+        // Restart camera, then fire pagehide -> tracks stopped cleanly
+        await page.locator('#btn-focus-super-cam').click();
+        await expect.poll(() => page.evaluate(() => window.__camCalls)).toBe(2);
+        await page.evaluate(() => window.__resolveCam?.());
+        await expect(page.locator('#btn-focus-super-cam')).toHaveAttribute('aria-checked', 'true');
+        await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+        await expect(page.locator('#btn-focus-super-cam')).toHaveAttribute('aria-checked', 'false');
+        expect(await page.evaluate(() => window.__camStops)).toBe(2);
 
         const health = await mon.assertClean();
         expect(health.consoleErrors).toEqual([]);

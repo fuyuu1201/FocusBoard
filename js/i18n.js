@@ -895,11 +895,14 @@ window.WorkApp = window.WorkApp || {};
 
     const t = (key, vars = null) => {
         const table = DICT[getLang()] || DICT.fr;
-        let str = table[key] ?? DICT.fr[key] ?? key;
+        const safeKey = String(key ?? '');
+        let str = Object.prototype.hasOwnProperty.call(table, safeKey)
+            ? table[safeKey]
+            : (Object.prototype.hasOwnProperty.call(DICT.fr, safeKey) ? DICT.fr[safeKey] : safeKey);
         if (vars && typeof vars === 'object') {
-            for (const [k, v] of Object.entries(vars)) {
-                str = str.replaceAll(`{${k}}`, String(v));
-            }
+            str = str.replace(/\{([^{}]+)\}/g, (match, k) => (
+                Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : match
+            ));
         }
         return str;
     };

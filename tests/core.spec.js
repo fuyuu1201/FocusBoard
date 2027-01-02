@@ -212,7 +212,8 @@ test.describe('Core FocusBoard Flows', () => {
         // Drop a synthetic 450 MB .m4a file (streams locally via Object URL, no RAM copy)
         await page.evaluate(() => {
             const card = document.getElementById('player-card');
-            const bigAudio = new File(['stub'], 'Minecraft Focus.m4a', { type: 'audio/mp4' });
+            const m4aHeader = new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x4D, 0x34, 0x41, 0x20]);
+            const bigAudio = new File([m4aHeader], 'Minecraft Focus.m4a', { type: 'audio/mp4' });
             Object.defineProperty(bigAudio, 'size', { value: 450 * 1024 * 1024 });
             const evt = new Event('drop', { bubbles: true, cancelable: true });
             Object.defineProperty(evt, 'dataTransfer', { value: { files: [bigAudio] } });

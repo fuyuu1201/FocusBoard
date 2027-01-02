@@ -159,9 +159,13 @@ window.WorkApp = window.WorkApp || {};
         return SUBJECT_PALETTE[fallbackIdx % SUBJECT_PALETTE.length];
     };
 
+    const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F\uFFFE\uFFFF]/g;
+
     const sanitizeSubject = (raw, fallbackIdx = 0, nowMs = Date.now()) => {
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-        const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 40) : '';
+        const name = typeof raw.name === 'string'
+            ? raw.name.replace(CONTROL_CHARS_RE, '').trim().slice(0, 40)
+            : '';
         if (!name) return null;
         const id = typeof raw.id === 'string' && raw.id.trim()
             ? raw.id.trim().slice(0, 60)
@@ -189,22 +193,29 @@ window.WorkApp = window.WorkApp || {};
         return result;
     };
 
+    const MAX_SUBJECTS_PER_DAY = 32;
+
     const sanitizeHistoryBySubject = (raw) => {
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
         const entries = [];
         for (const [dateKey, perSubj] of Object.entries(raw)) {
             if (FORBIDDEN_KEYS.has(dateKey) || !ISO_DATE_RE.test(dateKey)) continue;
             if (!perSubj || typeof perSubj !== 'object' || Array.isArray(perSubj)) continue;
-            const dayMap = Object.create(null);
-            let hasAny = false;
+            const subjPairs = [];
             for (const [subjId, v] of Object.entries(perSubj)) {
                 if (FORBIDDEN_KEYS.has(subjId) || !subjId || subjId.length > 60) continue;
                 const secs = Number(v);
                 if (!Number.isFinite(secs) || secs <= 0 || secs > 86400 * 7) continue;
-                dayMap[subjId] = Math.round(secs);
-                hasAny = true;
+                subjPairs.push([subjId, Math.round(secs)]);
             }
-            if (hasAny) entries.push([dateKey, Object.assign({}, dayMap)]);
+            if (subjPairs.length > 0) {
+                subjPairs.sort((a, b) => b[1] - a[1]);
+                const dayMap = Object.create(null);
+                for (let j = 0; j < Math.min(subjPairs.length, MAX_SUBJECTS_PER_DAY); j++) {
+                    dayMap[subjPairs[j][0]] = subjPairs[j][1];
+                }
+                entries.push([dateKey, Object.assign({}, dayMap)]);
+            }
         }
         entries.sort((a, b) => b[0].localeCompare(a[0]));
         const clean = Object.create(null);
@@ -840,13 +851,15 @@ window.WorkApp = window.WorkApp || {};
         },
 
         addWorkSeconds(seconds, dateKey = getTodayKey(), subjectId = state.activeSubjectId, opts = {}) {
-            if (!seconds || seconds <= 0) return;
-            state.history[dateKey] = (state.history[dateKey] || 0) + seconds;
+            if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return;
+            if (typeof dateKey !== 'string' || !ISO_DATE_RE.test(dateKey) || FORBIDDEN_KEYS.has(dateKey)) return;
+            const nextTotal = Math.min(86400 * 7, (state.history[dateKey] || 0) + seconds);
+            state.history[dateKey] = nextTotal;
             if (subjectId && state.subjects.some(s => s.id === subjectId)) {
                 if (!state.historyBySubject[dateKey]) {
                     state.historyBySubject[dateKey] = {};
                 }
-                state.historyBySubject[dateKey][subjectId] = (state.historyBySubject[dateKey][subjectId] || 0) + seconds;
+                state.historyBySubject[dateKey][subjectId] = Math.min(nextTotal, (state.historyBySubject[dateKey][subjectId] || 0) + seconds);
             }
             if (state.historyOverrides && Object.prototype.hasOwnProperty.call(state.historyOverrides, dateKey)) {
                 this.markHistoryOverride(dateKey);
@@ -856,9 +869,11 @@ window.WorkApp = window.WorkApp || {};
         },
 
         setWorkMinutes(minutesDelta, dateKey = getTodayKey(), subjectId = '') {
+            if (!Number.isFinite(minutesDelta)) return;
+            if (typeof dateKey !== 'string' || !ISO_DATE_RE.test(dateKey) || FORBIDDEN_KEYS.has(dateKey)) return;
             const deltaSec = Math.round(minutesDelta * 60);
             const current = state.history[dateKey] || 0;
-            const next = Math.max(0, current + deltaSec);
+            const next = Math.min(86400, Math.max(0, current + deltaSec));
             if (next === 0) {
                 delete state.history[dateKey];
                 delete state.historyBySubject[dateKey];
@@ -1127,9 +1142,14 @@ window.WorkApp = window.WorkApp || {};
                     if (ms && dataUrl) {
                         const blob = ms.dataUrlToBlob(dataUrl);
                         if (blob) {
-                            await ms.putBlob(item.id, blob);
-                            restoredMedia.push(item);
-                            validIds.add(item.id);
+                            const processed = typeof ms.processImageFile === 'function'
+                                ? await ms.processImageFile(blob)
+                                : { ok: true, blob };
+                            if (processed?.ok && processed.blob) {
+                                await ms.putBlob(item.id, processed.blob);
+                                restoredMedia.push(item);
+                                validIds.add(item.id);
+                            }
                         }
                     } else if (ms && (await ms.getBlob(item.id))) {
                         restoredMedia.push(item);

@@ -142,7 +142,12 @@
             modal.close();
         } else {
             modal.removeAttribute('open');
+            WorkApp.cloudSync?.clearRecoveryKeyDisplay?.();
         }
+    });
+
+    modal?.addEventListener('close', () => {
+        WorkApp.cloudSync?.clearRecoveryKeyDisplay?.();
     });
 
     // Fallback Safari pour closedby="any"

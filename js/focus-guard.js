@@ -160,34 +160,25 @@
         { lang: 'en-US', phoneOnly: false, text: 'No distractions. Get back to studying right now!' }
     ];
 
-    // Super Hard 100% client-side AI analyzer state (RF-DETR Nano DINOv2 ONNX + MediaPipe FaceLandmarker)
-    const ORT_WEB_URL = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/ort.min.mjs';
-    const ORT_WASM_DIR = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/';
-    const RFDETR_ONNX_URL = 'https://huggingface.co/onnx-community/rfdetr_nano-ONNX/resolve/main/onnx/model_q4f16.onnx';
-    const RFDETR_INPUT_SIZE = 384;
-    const IMAGENET_MEAN = [0.485, 0.456, 0.406];
-    const IMAGENET_STD = [0.229, 0.224, 0.225];
-    const YOLO26N_ONNX_URL = 'https://huggingface.co/onnx-community/yolo26n-ONNX/resolve/main/onnx/model.onnx';
-    const YOLO_INPUT_SIZE = 640;
-
-    const MEDIAPIPE_BUNDLE_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/vision_bundle.mjs';
-    const MEDIAPIPE_WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm';
-    const MODEL_OBJECT_URL = 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite2/float16/1/efficientdet_lite2.tflite';
-    const MODEL_OBJECT_FALLBACK_URL = 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite';
-    const MODEL_FACE_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+    // Super Hard 100% client-side AI analyzer state (isolated Web Worker + SHA-256 verified ONNX/MediaPipe)
+    const AI_WORKER_URL = 'js/focus-guard-worker.js?v=1.5.3';
 
     let aiLoadPromise = null;
-    let ortModule = null;
-    let onnxSession = null;
-    let onnxModelKind = null; // 'rfdetr' | 'yolo26n'
-    let onnxCanvas = null;
-    let onnxBuffer = null;
-    let onnxInFlight = false;
-    let lastOnnxRes = null; // { phoneDet, personPresent, at }
-    let aiObjectDetector = null;
-    let aiFaceLandmarker = null;
+    let aiWorker = null;
+    let workerFrameInFlight = false;
+    let lastWorkerResult = null; // { phoneDet, personPresent, hasFace, matrixData, blendshapes, at }
     let aiReady = false;
     let aiFailed = false;
+    let camStartPromise = null;
+    let camGen = 0;
+
+    const isFramed = () => {
+        try {
+            return window.self !== window.top;
+        } catch {
+            return true;
+        }
+    };
     let lastVideoTs = -1;
 
     // Offscreen canvas for local bounding-box color/luminance signature (calculator calibration)
@@ -995,14 +986,19 @@
         const matching = voices.filter(v => String(v.lang || '').toLowerCase().startsWith(prefix));
         if (!matching.length) return null;
         const preferredNames = prefix === 'fr'
-            ? ['thomas', 'nicolas', 'daniel', 'eddy', 'reed', 'google français', 'aurelie', 'amélie', 'amelie']
-            : ['daniel', 'alex', 'aaron', 'arthur', 'oliver', 'fred', 'google uk english male', 'google us english', 'samantha'];
+            ? ['thomas', 'nicolas', 'daniel', 'eddy', 'reed', 'aurelie', 'amélie', 'amelie', 'google français']
+            : ['daniel', 'alex', 'aaron', 'arthur', 'oliver', 'fred', 'samantha', 'google uk english male', 'google us english'];
+        const localMatching = matching.filter(v => v.localService);
+        for (const pref of preferredNames) {
+            const localHit = localMatching.find(v => String(v.name || '').toLowerCase().includes(pref));
+            if (localHit) return localHit;
+        }
+        if (localMatching.length) return localMatching[0];
         for (const pref of preferredNames) {
             const hit = matching.find(v => String(v.name || '').toLowerCase().includes(pref));
             if (hit) return hit;
         }
-        const localHit = matching.find(v => v.localService);
-        return localHit || matching[0];
+        return matching[0];
     };
 
     const pickRandomTtsPhrase = (reason) => {
@@ -1542,248 +1538,74 @@
         }, 2000);
     };
 
-    const loadOnnxDetector = async () => {
-        try {
-            const ort = await import(ORT_WEB_URL);
-            ort.env.wasm.wasmPaths = ORT_WASM_DIR;
-            ort.env.wasm.numThreads = 1;
-            const createSession = async (buf) => {
-                try {
-                    return await ort.InferenceSession.create(buf, { executionProviders: ['webgpu', 'wasm'] });
-                } catch {
-                    return await ort.InferenceSession.create(buf, { executionProviders: ['wasm'] });
-                }
-            };
-
-            const candidates = [
-                { kind: 'rfdetr', url: RFDETR_ONNX_URL },
-                { kind: 'yolo26n', url: YOLO26N_ONNX_URL }
-            ];
-            for (const cand of candidates) {
-                try {
-                    const resp = await fetch(cand.url);
-                    if (!resp.ok) continue;
-                    const buf = new Uint8Array(await resp.arrayBuffer());
-                    const sess = await createSession(buf);
-                    ortModule = ort;
-                    onnxSession = sess;
-                    onnxModelKind = cand.kind;
-                    return true;
-                } catch {
-                    // Try next candidate
-                }
-            }
-            onnxSession = null;
-            onnxModelKind = null;
-            return false;
-        } catch {
-            onnxSession = null;
-            onnxModelKind = null;
-            return false;
+    const terminateAiWorker = () => {
+        workerFrameInFlight = false;
+        lastWorkerResult = null;
+        if (aiWorker) {
+            try { aiWorker.postMessage({ type: 'dispose' }); } catch {}
+            try { aiWorker.terminate(); } catch {}
+            aiWorker = null;
         }
-    };
-
-    const runOnnxDetectorFrame = (videoEl) => {
-        if (!onnxSession || !ortModule || onnxInFlight || !videoEl || videoEl.videoWidth <= 0) return;
-        onnxInFlight = true;
-        try {
-            const isRfdetr = onnxModelKind === 'rfdetr';
-            const inputSize = isRfdetr ? RFDETR_INPUT_SIZE : YOLO_INPUT_SIZE;
-            if (!onnxCanvas || onnxCanvas.width !== inputSize) {
-                onnxCanvas = document.createElement('canvas');
-                onnxCanvas.width = inputSize;
-                onnxCanvas.height = inputSize;
-                onnxBuffer = new Float32Array(3 * inputSize * inputSize);
-            }
-            const ctx = onnxCanvas.getContext('2d', { willReadFrequently: true });
-            if (!ctx) {
-                onnxInFlight = false;
-                return;
-            }
-            const vw = videoEl.videoWidth;
-            const vh = videoEl.videoHeight;
-            const area = inputSize * inputSize;
-            let scale = 1;
-            let dx = 0;
-            let dy = 0;
-
-            if (isRfdetr) {
-                // RF-DETR uses direct resize to 384x384 + ImageNet mean/std normalization
-                ctx.drawImage(videoEl, 0, 0, vw, vh, 0, 0, inputSize, inputSize);
-                const data = ctx.getImageData(0, 0, inputSize, inputSize).data;
-                const m0 = IMAGENET_MEAN[0], m1 = IMAGENET_MEAN[1], m2 = IMAGENET_MEAN[2];
-                const s0 = IMAGENET_STD[0], s1 = IMAGENET_STD[1], s2 = IMAGENET_STD[2];
-                for (let i = 0; i < area; i++) {
-                    const p = i * 4;
-                    onnxBuffer[i] = (data[p] / 255 - m0) / s0;
-                    onnxBuffer[area + i] = (data[p + 1] / 255 - m1) / s1;
-                    onnxBuffer[2 * area + i] = (data[p + 2] / 255 - m2) / s2;
-                }
-            } else {
-                // YOLO26n fallback: letterbox to 640x640 preserving aspect ratio
-                scale = Math.min(inputSize / vw, inputSize / vh);
-                const dw = Math.round(vw * scale);
-                const dh = Math.round(vh * scale);
-                dx = Math.floor((inputSize - dw) / 2);
-                dy = Math.floor((inputSize - dh) / 2);
-                ctx.fillStyle = '#727272';
-                ctx.fillRect(0, 0, inputSize, inputSize);
-                ctx.drawImage(videoEl, 0, 0, vw, vh, dx, dy, dw, dh);
-                const data = ctx.getImageData(0, 0, inputSize, inputSize).data;
-                for (let i = 0; i < area; i++) {
-                    const p = i * 4;
-                    onnxBuffer[i] = data[p] / 255;
-                    onnxBuffer[area + i] = data[p + 1] / 255;
-                    onnxBuffer[2 * area + i] = data[p + 2] / 255;
-                }
-            }
-
-            const inputName = onnxSession.inputNames[0] || 'pixel_values';
-            const tensor = new ortModule.Tensor('float32', onnxBuffer, [1, 3, inputSize, inputSize]);
-            onnxSession.run({ [inputName]: tensor })
-                .then((out) => {
-                    const logits = out.logits?.data;
-                    const boxes = out.pred_boxes?.data;
-                    if (!logits || !boxes) return;
-                    const numClasses = out.logits?.dims?.[2] || (isRfdetr ? 91 : 80);
-                    const personIdx = isRfdetr ? 1 : 0;
-                    const phoneIdx = isRfdetr ? 77 : 67;
-                    const remoteIdx = isRfdetr ? 75 : 65;
-
-                    let bestPhone = null;
-                    let bestRank = 0;
-                    let personPresent = false;
-                    const numQueries = Math.floor(boxes.length / 4);
-                    for (let q = 0; q < numQueries; q++) {
-                        const base = q * numClasses;
-                        const pScore = 1 / (1 + Math.exp(-logits[base + personIdx]));
-                        if (pScore >= 0.35) personPresent = true;
-
-                        // Check both 'cell phone' and 'remote' (modern smartphones held from behind often split probability across both)
-                        const phScore = 1 / (1 + Math.exp(-logits[base + phoneIdx]));
-                        const rmScore = 1 / (1 + Math.exp(-logits[base + remoteIdx]));
-                        const passes = phScore >= 0.18 ||
-                            rmScore >= 0.20 ||
-                            (phScore >= 0.10 && rmScore >= 0.10 && (phScore + rmScore) >= 0.26);
-                        if (!passes) continue;
-
-                        const ncx = boxes[q * 4];
-                        const ncy = boxes[q * 4 + 1];
-                        const nbw = boxes[q * 4 + 2];
-                        const nbh = boxes[q * 4 + 3];
-                        // Sanity filter: ignore tiny 1px noise or giant desk/background boxes
-                        if (nbw < 0.025 || nbh < 0.025 || (nbw * nbh) > 0.38) continue;
-
-                        const rank = Math.max(phScore, rmScore, (phScore >= 0.10 && rmScore >= 0.10) ? Math.min(0.95, phScore + rmScore * 0.5) : 0);
-                        if (rank > bestRank) {
-                            bestRank = rank;
-                            let ox, oy, ow, oh;
-                            if (isRfdetr) {
-                                ox = Math.max(0, (ncx - nbw / 2) * vw);
-                                oy = Math.max(0, (ncy - nbh / 2) * vh);
-                                ow = Math.max(4, Math.min(vw - ox, nbw * vw));
-                                oh = Math.max(4, Math.min(vh - oy, nbh * vh));
-                            } else {
-                                const cx = ncx * inputSize;
-                                const cy = ncy * inputSize;
-                                const bw = nbw * inputSize;
-                                const bh = nbh * inputSize;
-                                ox = Math.max(0, (cx - bw / 2 - dx) / scale);
-                                oy = Math.max(0, (cy - bh / 2 - dy) / scale);
-                                ow = Math.max(4, Math.min(vw - ox, bw / scale));
-                                oh = Math.max(4, Math.min(vh - oy, bh / scale));
-                            }
-                            bestPhone = {
-                                categories: [{ categoryName: phScore >= rmScore ? 'cell phone' : 'remote', score: Math.max(phScore, rmScore) }],
-                                boundingBox: { originX: ox, originY: oy, width: ow, height: oh }
-                            };
-                        }
-                    }
-                    lastOnnxRes = { phoneDet: bestPhone, personPresent, at: Date.now() };
-                })
-                .catch(() => {})
-                .finally(() => {
-                    onnxInFlight = false;
-                });
-        } catch {
-            onnxInFlight = false;
-        }
+        aiReady = false;
+        aiLoadPromise = null;
     };
 
     const loadMediaPipeAI = async () => {
         if (aiReady) return true;
         if (aiFailed) return false;
-        if (location.protocol === 'file:') {
+        if (location.protocol === 'file:' || typeof Worker !== 'function' || typeof createImageBitmap !== 'function') {
             aiFailed = true;
             return false;
         }
         if (aiLoadPromise) return aiLoadPromise;
 
-        aiLoadPromise = (async () => {
-            try {
-                const [vision, onnxOk] = await Promise.all([
-                    import(MEDIAPIPE_BUNDLE_URL),
-                    loadOnnxDetector()
-                ]);
-                const fileset = await vision.FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL);
-
-                const createWithFallback = async (creator, baseOpts) => {
-                    try {
-                        return await creator(fileset, {
-                            ...baseOpts,
-                            baseOptions: { ...baseOpts.baseOptions, delegate: 'GPU' }
-                        });
-                    } catch {
-                        return await creator(fileset, {
-                            ...baseOpts,
-                            baseOptions: { ...baseOpts.baseOptions, delegate: 'CPU' }
-                        });
-                    }
-                };
-
-                const createObjectDetector = async () => {
-                    if (onnxOk) return null; // RF-DETR / YOLO26n active — skip EfficientDet download
-                    try {
-                        return await createWithFallback(vision.ObjectDetector.createFromOptions, {
-                            baseOptions: { modelAssetPath: MODEL_OBJECT_URL },
-                            runningMode: 'VIDEO',
-                            scoreThreshold: 0.20,
-                            maxResults: 6,
-                            categoryAllowlist: ['cell phone', 'remote', 'person']
-                        });
-                    } catch {
-                        return await createWithFallback(vision.ObjectDetector.createFromOptions, {
-                            baseOptions: { modelAssetPath: MODEL_OBJECT_FALLBACK_URL },
-                            runningMode: 'VIDEO',
-                            scoreThreshold: 0.20,
-                            maxResults: 6,
-                            categoryAllowlist: ['cell phone', 'remote', 'person']
-                        });
-                    }
-                };
-
-                const [objDet, faceLm] = await Promise.all([
-                    createObjectDetector(),
-                    createWithFallback(vision.FaceLandmarker.createFromOptions, {
-                        baseOptions: { modelAssetPath: MODEL_FACE_URL },
-                        runningMode: 'VIDEO',
-                        numFaces: 1,
-                        outputFaceBlendshapes: true,
-                        outputFacialTransformationMatrixes: true
-                    })
-                ]);
-
-                aiObjectDetector = objDet;
-                aiFaceLandmarker = faceLm;
-                aiReady = true;
-                return true;
-            } catch {
-                aiFailed = true;
-                return false;
-            } finally {
+        aiLoadPromise = new Promise((resolve) => {
+            let settled = false;
+            const finish = (ok) => {
+                if (settled) return;
+                settled = true;
                 aiLoadPromise = null;
+                if (ok) {
+                    aiReady = true;
+                } else {
+                    aiFailed = true;
+                    terminateAiWorker();
+                }
+                resolve(ok);
+            };
+            try {
+                const worker = new Worker(AI_WORKER_URL);
+                aiWorker = worker;
+                worker.onmessage = (event) => {
+                    const msg = event.data;
+                    if (!msg || typeof msg !== 'object') return;
+                    if (msg.type === 'init-done') {
+                        finish(Boolean(msg.ok));
+                        return;
+                    }
+                    if (msg.type === 'frame-result') {
+                        workerFrameInFlight = false;
+                        if (msg.ok) {
+                            lastWorkerResult = {
+                                phoneDet: msg.phoneDet || null,
+                                personPresent: Boolean(msg.personPresent),
+                                hasFace: Boolean(msg.hasFace),
+                                matrixData: msg.matrixData || null,
+                                blendshapes: Array.isArray(msg.blendshapes) ? msg.blendshapes : [],
+                                at: Date.now()
+                            };
+                        }
+                    }
+                };
+                worker.onerror = () => {
+                    workerFrameInFlight = false;
+                    finish(false);
+                };
+                worker.postMessage({ type: 'init' });
+            } catch {
+                finish(false);
             }
-        })();
+        });
 
         return aiLoadPromise;
     };
@@ -1798,7 +1620,11 @@
         absentSince = 0;
         phoneHitHistory = [];
         lastDetectedPhoneBox = null;
-        lastOnnxRes = null;
+        lastWorkerResult = null;
+        workerFrameInFlight = false;
+        if (aiWorker) {
+            try { aiWorker.postMessage({ type: 'reset' }); } catch {}
+        }
         superCountdownSec = null;
     };
 
@@ -1811,6 +1637,8 @@
     };
 
     const stopSuperCamera = ({ animate = false } = {}) => {
+        camGen += 1;
+        camStartPromise = null;
         const wasActive = camActive;
         closeCctvExpanded();
         camActive = false;
@@ -1874,35 +1702,42 @@
 
         ctx2d.clearRect(0, 0, w, h);
 
-        if (!aiReady || (!onnxSession && !aiObjectDetector) || !aiFaceLandmarker || !timerWorking) return;
+        if (!aiReady || !aiWorker || !timerWorking) return;
 
         const now = Date.now();
         const ts = Math.max(performance.now(), lastVideoTs + 1);
         lastVideoTs = ts;
 
-        let faceRes = null;
-        let phoneDet = null;
-        let personPresent = false;
-        try {
-            faceRes = aiFaceLandmarker.detectForVideo(superVideoEl, ts);
-            if (onnxSession) {
-                runOnnxDetectorFrame(superVideoEl);
-                const fresh = lastOnnxRes && (now - lastOnnxRes.at) < 3500;
-                phoneDet = fresh ? (lastOnnxRes.phoneDet || null) : null;
-                personPresent = fresh ? Boolean(lastOnnxRes.personPresent) : false;
-            } else if (aiObjectDetector) {
-                const objRes = aiObjectDetector.detectForVideo(superVideoEl, ts);
-                const detections = objRes?.detections || [];
-                phoneDet = detections.find((d) =>
-                    d.categories?.some(c => (c.categoryName === 'cell phone' || c.categoryName === 'remote') && c.score >= 0.20)
-                ) || null;
-                personPresent = detections.some((d) =>
-                    d.categories?.some(c => c.categoryName === 'person' && c.score >= 0.35)
-                );
-            }
-        } catch {
-            return;
+        if (!workerFrameInFlight && superVideoEl.videoWidth > 0 && superVideoEl.videoHeight > 0) {
+            workerFrameInFlight = true;
+            const vw = superVideoEl.videoWidth;
+            const vh = superVideoEl.videoHeight;
+            createImageBitmap(superVideoEl)
+                .then((bitmap) => {
+                    if (!aiWorker || !camActive || !timerWorking) {
+                        try { bitmap.close(); } catch {}
+                        workerFrameInFlight = false;
+                        return;
+                    }
+                    try {
+                        aiWorker.postMessage({ type: 'frame', bitmap, ts, vw, vh }, [bitmap]);
+                    } catch {
+                        try { bitmap.close(); } catch {}
+                        workerFrameInFlight = false;
+                    }
+                })
+                .catch(() => {
+                    workerFrameInFlight = false;
+                });
         }
+
+        if (!lastWorkerResult || (now - lastWorkerResult.at) > 3500) return;
+
+        const phoneDet = lastWorkerResult.phoneDet;
+        const personPresent = lastWorkerResult.personPresent;
+        const hasFace = lastWorkerResult.hasFace;
+        const mat = lastWorkerResult.matrixData;
+        const shapes = lastWorkerResult.blendshapes;
 
         // 1. Phone & Person detection (RF-DETR Nano DINOv2 ONNX primary / YOLO26n & EfficientDet-Lite2 fallback)
 
@@ -1954,16 +1789,13 @@
             phoneSince = 0;
         }
 
-        // 2. Face presence, 3D head pose, gaze & drowsiness (FaceLandmarker)
-        const hasFace = Boolean(faceRes?.faceLandmarks && faceRes.faceLandmarks.length > 0);
+        // 2. Face presence, 3D head pose, gaze & drowsiness (FaceLandmarker in Worker)
         let isDrowsy = false;
         let isGazeAway = false;
 
         if (hasFace) {
             absentSince = 0;
-            const mat = faceRes.facialTransformationMatrixes?.[0]?.data;
             const pose = extractHeadPoseDeg(mat);
-            const shapes = faceRes.faceBlendshapes?.[0]?.categories || [];
 
             if (pose) {
                 if (!basePose) {
@@ -2100,43 +1932,74 @@
 
     const startSuperCamera = async () => {
         if (camActive) return true;
-        if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+        if (camStartPromise) return camStartPromise;
+        if (isFramed() || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
             setSuperStatus('focusSuperStatusCamError', 'idle');
             return false;
         }
-        try {
-            const stream = await navigator.mediaDevices.getUserMedia({
-                video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
-                audio: false
-            });
-            if (mode !== 'superhard') {
-                stream.getTracks().forEach(tr => tr.stop());
+        const myGen = ++camGen;
+        camStartPromise = (async () => {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+                    audio: false
+                });
+                const shouldAbort = myGen !== camGen || mode !== 'superhard' || (!timerWorking && document.hidden);
+                if (shouldAbort) {
+                    stream.getTracks().forEach((tr) => {
+                        try { tr.stop(); } catch {}
+                    });
+                    if (mode === 'superhard' && !timerWorking && document.hidden) {
+                        autoResumeCamOnReturn = true;
+                    }
+                    return false;
+                }
+                if (camStream && camStream !== stream) {
+                    camStream.getTracks().forEach((tr) => {
+                        try { tr.stop(); } catch {}
+                    });
+                }
+                camStream = stream;
+                camActive = true;
+                stream.getTracks().forEach((tr) => {
+                    if (typeof tr?.addEventListener === 'function') {
+                        tr.addEventListener('ended', () => {
+                            if (camStream === stream) {
+                                stopSuperCamera({ animate: false });
+                            }
+                        }, { once: true });
+                    }
+                });
+                resetDistractionTimers();
+                triggerCrtPowerAnim(true);
+                setSuperStatus('focusSuperStatusLoadingAi', 'idle');
+                if (superVideoEl) {
+                    superVideoEl.srcObject = stream;
+                    superVideoEl.play().catch(() => {});
+                }
+
+                const loaded = await loadMediaPipeAI();
+                if (myGen !== camGen || !camActive || mode !== 'superhard') return false;
+
+                if (loaded) {
+                    setSuperStatus(timerWorking ? 'focusSuperStatusCalibrating' : 'focusSuperStatusPaused', 'idle');
+                } else {
+                    setSuperStatus('focusSuperStatusAiFallback', 'idle');
+                }
+                return true;
+            } catch {
+                if (myGen === camGen) {
+                    camActive = false;
+                    setSuperStatus('focusSuperStatusCamError', 'idle');
+                }
                 return false;
+            } finally {
+                if (myGen === camGen) {
+                    camStartPromise = null;
+                }
             }
-            camStream = stream;
-            camActive = true;
-            resetDistractionTimers();
-            triggerCrtPowerAnim(true);
-            setSuperStatus('focusSuperStatusLoadingAi', 'idle');
-            if (superVideoEl) {
-                superVideoEl.srcObject = stream;
-                superVideoEl.play().catch(() => {});
-            }
-
-            const loaded = await loadMediaPipeAI();
-            if (!camActive || mode !== 'superhard') return false;
-
-            if (loaded) {
-                setSuperStatus(timerWorking ? 'focusSuperStatusCalibrating' : 'focusSuperStatusPaused', 'idle');
-            } else {
-                setSuperStatus('focusSuperStatusAiFallback', 'idle');
-            }
-            return true;
-        } catch {
-            camActive = false;
-            setSuperStatus('focusSuperStatusCamError', 'idle');
-            return false;
-        }
+        })();
+        return camStartPromise;
     };
 
     // --- Anti-Impulsive Unlock Challenge Modal (Hard / Super Hard) ---
@@ -2242,7 +2105,6 @@
         if (unlockExprEl) unlockExprEl.textContent = challenge.expr;
         if (unlockInputEl) {
             unlockInputEl.value = '';
-            unlockInputEl.dataset.expected = String(challenge.answer);
         }
         unlockErrorEl?.classList.add('hidden');
         if (unlockStep2El) unlockStep2El.textContent = t('focusUnlockStep2', { sec: holdSec });
@@ -2801,11 +2663,19 @@
         }
     });
 
+    window.addEventListener('pagehide', () => {
+        stopSuperCamera({ animate: false });
+        terminateAiWorker();
+    });
+
     window.addEventListener('beforeunload', (e) => {
         if (isHardLike() && timerWorking) {
             showExitOverlay({ playSound: false });
             e.preventDefault();
             e.returnValue = '';
+        } else {
+            stopSuperCamera({ animate: false });
+            terminateAiWorker();
         }
     });
 

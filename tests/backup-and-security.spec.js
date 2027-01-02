@@ -211,4 +211,77 @@ test.describe('Backup Round-Trip & Security Regressions', () => {
         expect(health.pageErrors).toEqual([]);
         expect(health.cspViolations).toEqual([]);
     });
+
+    test('Pass 2 security: XLSX control-char formula guard, audio magic-byte sniffing, i18n.t() safety, store caps & putBlob MIME guard', async ({ page }) => {
+        const mon = attachStrictMonitors(page);
+        await page.goto('/');
+
+        // 1. F-06: Spoofed fake.mp3 containing HTML/XML bytes MUST be rejected by magic-byte check
+        await page.locator('#audio-file-input').setInputFiles({
+            name: 'spoofed.mp3',
+            mimeType: 'audio/mpeg',
+            buffer: Buffer.from('<html><script>alert(1)</script></html>', 'utf-8')
+        });
+        await expect(page.locator('.playlist-item')).toHaveCount(0);
+
+        // 2. F-05, F-07: Unit assertions for XLSX control-char formula neutralization, i18n.t() $-pattern safety, store caps & putBlob MIME guard
+        const res = await page.evaluate(async () => {
+            // F-05: Control-char prefixed formula in XLSX inlineStr
+            const xlsxBytes = window.WorkApp.xlsxExport.buildWorkbookBytes([{
+                name: 'Audit',
+                rows: [[{ value: '\u0001=CMD|\' /C calc\'!A0' }]]
+            }]);
+            const xlsxAscii = new TextDecoder('latin1').decode(xlsxBytes);
+            const hasRawFormula = xlsxAscii.includes('>=CMD|') && !xlsxAscii.includes('>\'=CMD|');
+
+            // F-05: sanitizeSubject strips C0 control characters
+            const subj = window.WorkApp.store.sanitizeSubjects([{ id: 's1', name: '\u0001=SUM(A1)', color: '#3E6B52' }]);
+
+            // F-07: i18n.t() does not expand $& / $$ or prototype keys
+            const protoKey = window.WorkApp.i18n.t('constructor');
+            const dollarSafe = window.WorkApp.i18n.t('trackMovedAnnouncement', { title: 'Song_$$_$&_{total}', pos: 1, total: 3 });
+
+            // F-07: sanitizeHistoryBySubject caps per-day subject keys at 32
+            const hugeDay = {};
+            for (let i = 0; i < 80; i++) hugeDay[`subj-${i}`] = 60 + i;
+            const cleanBySubj = window.WorkApp.store.sanitizeHistoryBySubject({ '2026-12-30': hugeDay });
+            const perDayCount = Object.keys(cleanBySubj['2026-12-30'] || {}).length;
+
+            // F-07: setWorkMinutes rejects invalid date keys and clamps daily total at 86400s
+            window.WorkApp.store.setWorkMinutes(60, '__proto__');
+            window.WorkApp.store.setWorkMinutes(60, 'not-a-date');
+            window.WorkApp.store.setWorkMinutes(50000, '2026-12-30');
+            const clampedDay = window.WorkApp.store.state.history['2026-12-30'];
+            const badDatePresent = Object.prototype.hasOwnProperty.call(window.WorkApp.store.state.history, 'not-a-date');
+
+            // F-07: mediaStore.putBlob rejects non-allowlisted MIME
+            await window.WorkApp.mediaStore.putBlob('bad-svg', new Blob(['<svg/>'], { type: 'image/svg+xml' }));
+            const badSvgStored = await window.WorkApp.mediaStore.getBlob('bad-svg');
+
+            return {
+                hasRawFormula,
+                subjName: subj?.[0]?.name,
+                protoKey,
+                dollarSafe,
+                perDayCount,
+                clampedDay,
+                badDatePresent,
+                badSvgStored: Boolean(badSvgStored)
+            };
+        });
+
+        expect(res.hasRawFormula).toBe(false);
+        expect(res.subjName).toBe('=SUM(A1)');
+        expect(res.protoKey).toBe('constructor');
+        expect(res.dollarSafe).toContain('Song_$$_$&_{total}');
+        expect(res.perDayCount).toBe(32);
+        expect(res.clampedDay).toBe(86400);
+        expect(res.badDatePresent).toBe(false);
+        expect(res.badSvgStored).toBe(false);
+
+        const health = await mon.assertClean();
+        expect(health.dialogs).toEqual([]);
+        expect(health.pageErrors).toEqual([]);
+        expect(health.cspViolations).toEqual([]);
+    });
 });

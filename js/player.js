@@ -24,7 +24,52 @@
     const MAX_AUDIO_TRACKS = 100;
     const MAX_AUDIO_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB (streamed locally via Object URL)
     const ALLOWED_AUDIO_EXT_RE = /\.(mp3|m4a|ogg|oga|opus|wav|flac|webm|aac)$/i;
-    const BLOCKED_AUDIO_EXT_RE = /\.(svg|svgz|html?|xhtml|xml|js|mjs|cjs|css|exe|sh)$/i;
+    const BLOCKED_AUDIO_EXT_RE = /\.(svg|svgz|html?|xhtml|xml|js|mjs|cjs|css|exe|sh|pdf)$/i;
+    const ALLOWED_AUDIO_MIME = new Set([
+        'audio/mpeg', 'audio/mp3', 'audio/mp4', 'audio/x-m4a', 'audio/m4a',
+        'audio/ogg', 'audio/opus', 'audio/wav', 'audio/x-wav', 'audio/wave',
+        'audio/flac', 'audio/x-flac', 'audio/webm', 'video/webm', 'audio/aac', 'audio/x-aac'
+    ]);
+    const EXT_TO_AUDIO_MIME = {
+        mp3: 'audio/mpeg',
+        m4a: 'audio/mp4',
+        ogg: 'audio/ogg',
+        oga: 'audio/ogg',
+        opus: 'audio/opus',
+        wav: 'audio/wav',
+        flac: 'audio/flac',
+        webm: 'audio/webm',
+        aac: 'audio/aac'
+    };
+
+    const sniffAudioMagic = async (file) => {
+        try {
+            const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+            if (head.length < 4) return null;
+            // WAV: RIFF....WAVE
+            if (head.length >= 12 && head[0] === 0x52 && head[1] === 0x49 && head[2] === 0x46 && head[3] === 0x46 &&
+                head[8] === 0x57 && head[9] === 0x41 && head[10] === 0x56 && head[11] === 0x45) return 'audio/wav';
+            // Ogg / Opus: OggS
+            if (head[0] === 0x4F && head[1] === 0x67 && head[2] === 0x67 && head[3] === 0x53) return 'audio/ogg';
+            // FLAC: fLaC
+            if (head[0] === 0x66 && head[1] === 0x4C && head[2] === 0x61 && head[3] === 0x43) return 'audio/flac';
+            // MP3 ID3 tag
+            if (head[0] === 0x49 && head[1] === 0x44 && head[2] === 0x33) return 'audio/mpeg';
+            // MP4 / M4A: ....ftyp
+            if (head.length >= 8 && head[4] === 0x66 && head[5] === 0x74 && head[6] === 0x79 && head[7] === 0x70) return 'audio/mp4';
+            // WebM / Matroska: 1A 45 DF A3
+            if (head[0] === 0x1A && head[1] === 0x45 && head[2] === 0xDF && head[3] === 0xA3) return 'audio/webm';
+            // AAC ADIF
+            if (head[0] === 0x41 && head[1] === 0x44 && head[2] === 0x49 && head[3] === 0x46) return 'audio/aac';
+            // Raw MPEG Audio / ADTS frame sync (0xFF 0xE0..0xFF)
+            if (head[0] === 0xFF && (head[1] & 0xE0) === 0xE0) {
+                return (head[1] & 0xF6) === 0xF0 ? 'audio/aac' : 'audio/mpeg';
+            }
+            return null;
+        } catch {
+            return null;
+        }
+    };
     const SUPPORTS_MOVE_BEFORE = typeof Element !== 'undefined' && 'moveBefore' in Element.prototype;
     const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -139,10 +184,13 @@
     const isSafeAudioSrc = (src) => {
         if (typeof src !== 'string' || !src.trim()) return false;
         const trimmed = src.trim();
-        if (trimmed.startsWith('blob:')) return true;
+        if (/^(?:blob|data|javascript|vbscript):/i.test(trimmed)) return false;
         try {
             const parsed = new URL(trimmed, window.location.href);
-            return parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'file:';
+            if (window.location.protocol === 'file:') {
+                return parsed.protocol === 'file:';
+            }
+            return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.origin === window.location.origin;
         } catch {
             return false;
         }
@@ -973,47 +1021,46 @@
 
         let rejectedType = false;
         let rejectedSize = false;
-        const files = incoming.filter((file) => {
-            if (!file) return false;
+        const verifiedPairs = [];
+        for (const file of incoming) {
+            if (!file) continue;
             const lower = String(file.name || '').toLowerCase();
             if (BLOCKED_AUDIO_EXT_RE.test(lower)) {
                 rejectedType = true;
-                return false;
+                continue;
             }
             const mime = String(file.type || '').toLowerCase();
-            if (mime === 'image/svg+xml' || mime === 'text/html' || mime === 'application/xhtml+xml' || mime === 'text/javascript') {
+            const hasAllowedMime = !mime || ALLOWED_AUDIO_MIME.has(mime);
+            if (!hasAllowedMime || (!mime && !ALLOWED_AUDIO_EXT_RE.test(lower))) {
                 rejectedType = true;
-                return false;
-            }
-            if (!(mime.startsWith('audio/') || ALLOWED_AUDIO_EXT_RE.test(lower))) {
-                rejectedType = true;
-                return false;
+                continue;
             }
             if (file.size > MAX_AUDIO_BYTES) {
                 rejectedSize = true;
-                return false;
+                continue;
             }
-            return true;
-        });
+            const sniffedMime = await sniffAudioMagic(file);
+            if (!sniffedMime) {
+                rejectedType = true;
+                continue;
+            }
+            const extMatch = lower.match(/\.([a-z0-9]+)$/);
+            const normalizedMime = (extMatch && EXT_TO_AUDIO_MIME[extMatch[1]]) || sniffedMime;
+            verifiedPairs.push({ file, normalizedMime });
+        }
 
         const remainingSlots = Math.max(0, MAX_AUDIO_TRACKS - tracks.length);
-        const rejectedLimit = files.length > remainingSlots;
-        const accepted = remainingSlots > 0 ? files.slice(0, remainingSlots) : [];
+        const rejectedLimit = verifiedPairs.length > remainingSlots;
+        const accepted = remainingSlots > 0 ? verifiedPairs.slice(0, remainingSlots) : [];
 
         if (accepted.length > 0) {
             const firstNewIndex = tracks.length;
             const pendingSaves = [];
 
-            accepted.forEach((file) => {
-                const lower = String(file.name || '').toLowerCase();
-                let blob = file;
-                if (!file.type) {
-                    if (lower.endsWith('.webm')) {
-                        blob = new Blob([file], { type: 'audio/webm' });
-                    } else if (lower.endsWith('.m4a')) {
-                        blob = new Blob([file], { type: 'audio/mp4' });
-                    }
-                }
+            accepted.forEach(({ file, normalizedMime }) => {
+                const blob = file.type === normalizedMime
+                    ? file
+                    : new Blob([file], { type: normalizedMime });
 
                 const id = generateTrackId();
                 const url = URL.createObjectURL(blob);
@@ -1023,7 +1070,7 @@
                     title: String(file.name || 'Track').replace(/\.[^/.]+$/, '').slice(0, 140),
                     src: url,
                     source: 'local',
-                    mime: blob.type || ''
+                    mime: normalizedMime
                 });
 
                 pendingSaves.push(

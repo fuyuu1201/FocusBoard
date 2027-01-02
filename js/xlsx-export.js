@@ -99,7 +99,7 @@ window.WorkApp = window.WorkApp || {};
         return out;
     };
 
-    const ILLEGAL_XML_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g;
+    const ILLEGAL_XML_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
 
     const escapeXml = (val) => String(val ?? '')
         .replace(ILLEGAL_XML_RE, '')
@@ -110,12 +110,12 @@ window.WorkApp = window.WorkApp || {};
         .replaceAll("'", '&apos;');
 
     const sanitizeSheetName = (raw, fallback = 'Sheet') => {
-        const cleaned = String(raw || fallback).replace(/[:\\/?*\[\]]/g, ' ').trim().slice(0, 31);
+        const cleaned = String(raw || fallback).replace(ILLEGAL_XML_RE, '').replace(/[:\\/?*\[\]]/g, ' ').trim().slice(0, 31);
         return cleaned || fallback;
     };
 
     const sanitizeSpreadsheetText = (val) => {
-        const str = String(val ?? '');
+        const str = String(val ?? '').replace(ILLEGAL_XML_RE, '');
         const trimmedStart = str.trimStart();
         if (trimmedStart.length > 0 && /^[=+\-@\t\r]/.test(trimmedStart)) {
             return `'${str}`;
@@ -293,7 +293,9 @@ window.WorkApp = window.WorkApp || {};
             return cell.style === 'header' ? pair.header : pair.label;
         }
         if (typeof cell.style === 'number') return cell.style;
-        return BASE_STYLES[cell.style] ?? BASE_STYLES.text;
+        return Object.prototype.hasOwnProperty.call(BASE_STYLES, cell.style)
+            ? BASE_STYLES[cell.style]
+            : BASE_STYLES.text;
     };
 
     const estimateCellWidth = (cell) => {
