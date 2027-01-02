@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.svg" alt="FocusBoard logo" width="84" height="84">
+  <img src="app/assets/logo.svg" alt="FocusBoard logo" width="84" height="84">
 </p>
 
 <h1 align="center">FocusBoard</h1>
@@ -25,7 +25,7 @@
   <a href="#focus-modes--cam-01">Focus Modes</a> &middot;
   <a href="#themes--gallery">Gallery</a> &middot;
   <a href="#features">Features</a> &middot;
-  <a href="#quick-start">Quick Start</a> &middot;
+  <a href="#quick-start--offline-usage">Quick Start</a> &middot;
   <a href="#ambient-audio-playlist">Audio Playlist</a> &middot;
   <a href="#tests">Tests</a> &middot;
   <a href="ARCHITECTURE.md">Architecture</a>
@@ -130,19 +130,28 @@ Switch seamlessly between **two physical surfaces** (`Cork` / `Architect`) and *
 
 ---
 
-## Quick Start
+## Quick Start & Offline Usage
 
-No build step or bundler required — serve the directory with any static HTTP server:
+> [!IMPORTANT]
+> **Opening `index.html` directly via `file://` is not supported.** FocusBoard uses modern ES modules, dedicated Web Workers (`CAM 01`), and WebAssembly, which browsers restrict on `file://` origins. Always launch via the provided local HTTP scripts or serve `app/` over `http://127.0.0.1` / `http://localhost` (or use the hosted GitHub Pages version).
 
-```sh
-git clone https://github.com/fuyuu1201/FocusBoard.git
-cd FocusBoard
-python3 -m http.server 8000
+```text
+FocusBoard/
+├── WINDOWS_Start_FocusBoard.bat       # Double-click on Windows (port 8080+)
+├── MAC_Start_FocusBoard.command       # Double-click on macOS (port 8080+)
+├── LINUX_Start_FocusBoard.sh          # Run on Linux (port 8080+)
+└── app/                               # Self-contained web app runtime (served over HTTP)
 ```
 
-Then open **[http://127.0.0.1:8000/](http://127.0.0.1:8000/)**.
+No build step or bundler required — download/clone the folder and launch:
 
-> **Tip:** You can also deploy the repository directly to GitHub Pages, Netlify, or any static host — `.nojekyll` is already included.
+- **Windows:** Double-click **`WINDOWS_Start_FocusBoard.bat`** — works out-of-the-box using Python 3 if installed, or automatically falls back to built-in Windows PowerShell with zero dependencies.
+- **macOS:** Double-click **`MAC_Start_FocusBoard.command`** (if macOS Gatekeeper prompts on first run, **right-click → Open**), or run `cd app && python3 -m http.server 8080 --bind 127.0.0.1` in Terminal and open `http://127.0.0.1:8080/`.
+- **Linux:** Run **`./LINUX_Start_FocusBoard.sh`**, or run `cd app && python3 -m http.server 8080 --bind 127.0.0.1` and open `http://127.0.0.1:8080/`.
+- **iPad / iOS:** Point a local HTTP server (`localhost`) app to the `app/` folder, or use the online **GitHub Pages** version (Add to Home Screen / PWA).
+- **Android:** Point a local HTTP server app to the `app/` folder (or run `python3 -m http.server 8080 --bind 127.0.0.1` inside `app/` via Termux), or use the online **GitHub Pages** version.
+
+> **Tip:** FocusBoard picks port `8080+` automatically so it can run side-by-side with AnkiCreator (`8000+`). GitHub Pages deploys `./app` directly via `.github/workflows/deploy-pages.yml`.
 
 ---
 
@@ -150,19 +159,19 @@ Then open **[http://127.0.0.1:8000/](http://127.0.0.1:8000/)**.
 
 Cloud Sync is **100% opt-in** and disabled by default — anonymous/offline users make **zero** requests to Firebase or Google servers. When enabled from **Settings**:
 
-- **Zero-knowledge client-side E2EE:** Every synced document is encrypted on your device before upload using a separate FocusBoard passphrase (`PBKDF2-SHA256`, 600,000 iterations) wrapping a random 256-bit DEK (`AES-256-GCM` + `gzip` compression, `schemaVersion: 2`). Only opaque ciphertext is stored in EU Firestore — nobody, not even the project admin, can read your notes, subjects, or history.
+- **Zero-knowledge client-side E2EE:** Every synced document is encrypted on your device before upload using a separate FocusBoard passphrase (`PBKDF2-SHA256`, 600,000 iterations) wrapping a random 256-bit DEK (`AES-256-GCM` + `gzip` compression, `schemaVersion: 3`). Only opaque ciphertext is stored in EU Firestore — nobody, not even the project admin, can read your notes, subjects, or history.
 - **Honest privacy:** Google or GitHub login is stored in Firebase Auth solely to identify your sync slot (`fuyuu-study-sync`, Spark plan, zero analytics/tracking). All synced app data in Firestore is unreadable ciphertext.
 - **Password manager auto-save & zero daily friction:** Uses a dedicated app-scoped username (`FocusBoard — <email>`) and standard autofill semantics so **Chrome, Safari, and Apple Passwords** can suggest, save, and auto-fill your FocusBoard passphrase separately from AnkiCreator. Once unlocked on a device, the key stays cached in `IndexedDB` as a non-extractable `CryptoKey` (wiped on sign-out). A one-time printable/downloadable **Recovery Key** lets you recover your encrypted vault if you forget your passphrase.
 - **What syncs:** sticky notes (with 30-day deletion tombstones), daily study history & daily goal, custom subjects & per-subject history, theme/mode/language, and timer preferences.
 - **What stays local:** heavy binary media stored in `IndexedDB` — Polaroid photos, 35mm GIFs, and local audio files — never leave your device.
 - **GDPR deletion:** Expand **Delete my cloud data (GDPR)** inside Settings to permanently erase either FocusBoard's cloud document or your entire cloud account (both FocusBoard and AnkiCreator cloud documents + your Firebase Auth account) with two-step confirmation. Local browser data is **never** deleted.
-- **Offline, sign-out & `file://` safe:** FocusBoard works offline or behind school/ad-blocker filters and silently falls back to local storage. All 7 fonts are self-hosted locally in `fonts/`. Opening `index.html` directly over `file://` cleanly disables Cloud Sync.
+- **Offline & sign-out safe:** FocusBoard works offline or behind school/ad-blocker filters and silently falls back to local storage. All 7 fonts are self-hosted locally in `app/fonts/`.
 
 ---
 
 ## Ambient Audio Playlist
 
-You can drop audio files directly onto the **Audio ambience** deck at any time, or pre-register local tracks in [`audio/playlist.js`](audio/playlist.js):
+You can drop audio files directly onto the **Audio ambience** deck at any time, or pre-register local tracks in [`app/audio/playlist.js`](app/audio/playlist.js):
 
 ```js
 window.AUDIO_PLAYLIST = [

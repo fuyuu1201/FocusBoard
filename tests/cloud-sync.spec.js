@@ -241,7 +241,7 @@ test.describe('Cloud Sync', () => {
             }
         });
 
-        const fileUrl = pathToFileURL(path.resolve(__dirname, '..', 'index.html')).href;
+        const fileUrl = pathToFileURL(path.resolve(__dirname, '..', 'app', 'index.html')).href;
         await page.goto(fileUrl);
 
         // Classic scripts still boot cleanly over file://

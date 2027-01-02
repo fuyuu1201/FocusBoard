@@ -161,7 +161,7 @@
     ];
 
     // Super Hard 100% client-side AI analyzer state (isolated Web Worker + SHA-256 verified ONNX/MediaPipe)
-    const AI_WORKER_URL = 'js/focus-guard-worker.js?v=1.5.3';
+    const AI_WORKER_URL = 'js/focus-guard-worker.js?v=1.6.0';
 
     let aiLoadPromise = null;
     let aiWorker = null;

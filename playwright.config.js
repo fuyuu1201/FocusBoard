@@ -19,7 +19,7 @@ module.exports = defineConfig({
         }
     ],
     webServer: {
-        command: 'python3 -m http.server 4189 --bind 127.0.0.1',
+        command: 'python3 -m http.server 4189 --bind 127.0.0.1 --directory app',
         url: 'http://127.0.0.1:4189',
         reuseExistingServer: false,
         timeout: 15000
